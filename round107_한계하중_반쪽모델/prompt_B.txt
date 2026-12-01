@@ -1,0 +1,14 @@
+[CROSSCHECK_WORKER] 너는 Codex 검토자다. 이번은 상호검증 단계(blind 아님). 같은 폴더의 PROBLEM.md, codex.md(네 결과), claude.md, claude_review.md를 읽고 Claude 결과를 검증한다.
+
+[대상, 읽기 전용]
+- J:\Desktop\abaquse\Limit_Load_Study\08_HalfModel_CAE_Guide.md (Claude가 쓴 CAE 절차서, 네 영상 판독을 반영했다고 주장)
+- J:\Desktop\abaquse\Limit_Load_Study\stage1b_half_run\ : H2f.inp, H2f.odb, H2f.sta (Claude가 네 단계 시작 후 추가한 원호 시드 20 모델), build_half.py, post_half.py, post_*.txt
+
+[확인 항목] 항목마다 판정(이상 없음 / 수정 필요 / 확인 불가)과 근거.
+1. H2f: INP가 H2와 원호 시드만 다른가(원호 20, 4725절점/800요소). ODB에서 최종 RM1을 직접 뽑아 2×RM1 = 7.205354e7 N·mm인지, 이론 M(7.5κy)=72,028,922 대비 +0.034%인지. "H2 −0.2%의 주원인은 원주 메시"라는 Claude 결론이 이 근거로 충분한가.
+2. claude_review.md의 DAT 경고 판단: RP 최종 U1 ≈ 1e-13 mm 이므로 제거된 XSYMM DOF1이 사실상 만족된다는 논리가 맞는가(필요하면 ODB에서 하중단 x=0 절점 U1 확인).
+3. 08 안내서: CAE 절차(스케치 반원 방향, 파티션 불필요, 면 선택, MPC Beam, XSYMM/ENCASTRE/ZSYMM, U2 고정, 시드)가 H1/H2 INP와 맞는가. 네 영상 판독이 정확히 옮겨졌는가(시각·값·확인 불가 표시). 과장이나 근거 표시 오류.
+4. 최종 판정 한 단락과 수정 필요 목록.
+
+[규칙] 한국어. 원본 수정 금지, 임시 파일은 저장소 밖. 사실/추론 구분. 원문 장문 복사 금지.
+[산출물/Git] round107_한계하중_반쪽모델\codex_review.md 한 파일만 작성·add·commit·push하고 원격 반영 확인. 커밋 메시지: "round107: Codex review of Claude half-section results".
