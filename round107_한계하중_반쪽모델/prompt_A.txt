@@ -1,0 +1,11 @@
+[CROSSCHECK_WORKER] 너는 독립 검토자(Codex)다. 같은 폴더의 PROBLEM.md를 읽고 세 질문에 독립적으로 답한다. 이 단계는 blind다: stage1b_half_run 폴더의 post_*.txt, run_*.log와 J:\Desktop\abaquse\Limit_Load_Study\08_* 문서, 이 라운드의 claude*.md는 읽지 마라. 결과는 네가 직접 ODB/INP에서 뽑아라.
+
+[작업]
+1. INP 검토: H1.inp, H2.inp가 PROBLEM.md에 적힌 조건과 맞는지 키워드로 확인한다(형상 범위, *Plastic, *Boundary XSYMM/ENCASTRE/ZSYMM/2,2, *MPC BEAM, *Step/*Static 증분, 회전값, C3D20R, 절점·요소 수). 대칭 경계가 굽힘축(x축 회전, UR1)과 역학적으로 맞는지, H2에서 강체운동이 모두 막혔는지 판단한다.
+2. 결과 직접 추출: H1.odb, H2.odb에서 RP의 RM1, UR1 히스토리 최종값을 뽑아라(예: "C:\SIMULIA\Commands\abaqus.bat" python 스크립트, 출력은 저장소 밖 임시 폴더). 해석이 Step Time 1.0에 도달했는지(.sta)도 확인. 실행이 막히면 확인 불가로 적어라.
+3. 이론 대조: 2×RM1을 4Rm²σy t = 7.22e7 N·mm, 두께 적분 (4/3)σy(ro³−ri³) = 7.22667e7, 전체 모델 S1 7.228114e7(N·mm)과 비교. H2의 회전 0.15 rad / 길이 2000 mm에서 곡률이 항복곡률의 몇 배인지 계산하고, 그 곡률에서 한계값에 얼마나 가까워야 하는지(이상화 해석 또는 FE 곡선)로 영상 값 3.60105e7(×2 = 7.2021e7)이 설명되는지 판단.
+4. 영상 프레임 확인: 원본 영상에서 BC-3(Initial, Set-3, Displacement/Rotation) 구속 자유도, MPC 종류(Beam 등, 14:46 부근), 요소 종류(Element Type 창), 메시 시드·분할, 길이 방향 대칭(ZSYMM 면이 어느 끝인지)을 찾아 시각과 함께 적어라. ffmpeg 등으로 프레임을 뽑아도 되며 임시 파일은 저장소 밖에 둔다. 못 찾으면 확인 불가.
+5. 결론: 질문 1·2·3 각각 판정(맞음 / 부분 / 틀림 / 확인 불가)과 근거. H2의 꼭짓점 U2=0 가정이 영상과 다를 경우 결과에 영향이 있는지.
+
+[규칙] 한국어. 원본 파일(영상, PDF, INP, ODB, 스크립트)을 수정하지 말 것. 사실/추론 구분. 저장소 PUBLIC: 원문 장문 복사 금지.
+[산출물/Git] round107_한계하중_반쪽모델\codex.md 한 파일만 작성·add·commit·push하고 원격 반영을 확인한다. 커밋 메시지: "round107: Codex independent check of half-section limit model".
