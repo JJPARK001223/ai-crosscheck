@@ -1,0 +1,11 @@
+[CROSSCHECK_WORKER] 너는 독립 검토자(Codex)다. 같은 폴더의 PROBLEM.md를 읽고 질문 1–4에 독립적으로 답한다. 이 단계는 blind다: 이 라운드의 claude*.md, 그리고 대상 폴더의 post_C3.txt·post_c.py·make_xlsx_C3.py는 읽지 마라. 값은 네가 직접 ODB/INP에서 뽑아라.
+
+[작업]
+1. C3.sta·C3.log로 완료 여부, C3.inp로 조건 확인: ZSYMM 세트에서 균열면 절점이 빠졌는지(개수, r·각도 범위), MPC BEAM, RP 경계(UR1=0.25, 나머지 0), *Plastic, C3D20R, 깊이가 일정한지(build_c5.py 형상 코드).
+2. C3.odb에서 RP의 UR1·RM1 히스토리 전체와 최대 RM1, 균열 입구(r=100, x=0, z=0) 절점 U3 최종값을 직접 뽑아라("abaqus python" 스크립트, 출력·임시 파일은 저장소 밖 임시 폴더). 해석 실행(submit)은 절대 하지 마라.
+3. 02_Equation_Derivation.md D2·D3(외부)·식(8)로 이론값을 직접 계산하고 FE와 비율을 구하라. FE>이론 차이의 해석은 자료에 근거한 범위만, 나머지는 미확인으로.
+4. C3_결과.xlsx를 열어(openpyxl 등, 수정 금지) 시트1 데이터가 네 ODB 추출값과 일치하는지, 시트2 수식의 셀 참조·식이 문헌식과 맞는지 확인하라.
+5. 결론: 질문별 판정(맞음/부분/틀림/확인 불가)과 근거.
+
+[규칙] 한국어. 원본 파일(INP, ODB, 스크립트, xlsx)을 수정·삭제하지 말 것. 사실/추론 구분. 저장소 PUBLIC: 원문 장문 복사 금지.
+[산출물/Git] round108_C3_표면균열결과\codex.md 한 파일만 작성·add·commit·push하고 원격 반영을 확인한다. 커밋 메시지: "round108: Codex independent check of C3 surface crack result".
