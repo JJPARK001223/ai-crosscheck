@@ -1,0 +1,18 @@
+[CROSSCHECK_WORKER]
+작업 폴더: round114_기신평_과제4_문구검증 (이 폴더 안 파일만 읽고, 결과는 codex.md 하나만 작성. 다른 파일 수정 금지, 자동화 스크립트 재실행 금지)
+
+배경: 대학원생(박준재)의 기계안전설계(기신평) 과제4 PPT "Stress linearization and Stress analysis"(EPRI 노즐 예제, TP-316/SA-508 축대칭 CAX8R, 내압 11.032 MPa + End-cap -19.3098 MPa, SCL = 노드 11 (r=142,z=282) → 12 (r=178,z=282), SCL은 SA-508 영역, Sm=207 MPa, α=1.405)의 문장이 학부생 김지훈 PPT와 많이 겹쳐서 문장만 바꾸려 함. Claude가 바꿀 문장안(proposal.md / proposal.py)을 만들었음.
+
+입력:
+- mine_current.txt : 현재 PPT 슬라이드 텍스트
+- kim_undergrad.txt : 김지훈 PPT 텍스트
+- proposal.md : OLD → NEW 문장안 (3,7,9,10,11쪽)
+- rpt_mesh1.rpt, rpt_mesh2.rpt : Abaqus 선형화 결과
+모델 사실: 경계조건 BC-1 = 노즐 하단 끝면 U2=0, Constraint-1 = RP(상단 끝면 중점)와 상단 끝면 표면 kinematic coupling U2만, Load-2 = 내면 압력 11.032, Load-1 = 상단 끝면 -19.3098. Stress linearization: path 기반, intervals 40.
+
+검증해 줄 것 (각 항목에 OK / 수정필요 + 근거):
+1. 기술적 정확성: 각 NEW 문장이 위 모델 사실과 ASME BPVC Sec. III Div.1 NB-3200 (응력강도=Tresca, Pm/PL/Pb 분류, PL 허용 1.5Sm, 구조 불연속부) 관점에서 틀리거나 과장된 표현이 없는지. 특히 7쪽 "단면이 평면을 유지하며 축방향으로 함께 이동"이 U2만 묶은 kinematic coupling 설명으로 맞는지, 11쪽 "SCL은 구조 불연속부 → 선형화 막응력은 국부 막응력 성격 → 더 엄격한 Sm 적용" 논리가 맞는지.
+2. 김지훈 PPT와의 겹침: NEW 문장이 kim_undergrad.txt의 표현·논리와 여전히 너무 비슷한 곳이 있는지 (구체적 문장 지목).
+3. 한국어 문장 자연스러움과 오탈자.
+4. 수정이 필요하면 대체 문장을 제시하되, proposal.py와 같은 run 개수 제약(각 항목 OLD와 NEW 리스트 길이 같음)을 지켜 리스트 형태로 제시.
+결과는 codex.md에 한국어로, 맨 위에 요약 표(쪽/항목/판정) 포함.
