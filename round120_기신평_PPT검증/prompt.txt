@@ -1,0 +1,5 @@
+작업 폴더: round120_기신평_PPT검증 (이 폴더의 PROBLEM.md와 inputs/ 만 읽을 것. claude.md 는 읽지 말 것 = blind. inputs/ 와 다른 파일 수정 금지.)
+
+PROBLEM.md의 요구 1~6을 독립적으로 수행하라. python(python-pptx, openpyxl, zipfile)으로 deck.pptx·xlsx·docx를 직접 파싱하고, rpt는 스크립트로 읽어 수치로 대조하라. render/ PNG는 이미지로 직접 보고 판단하라. 각 항목마다 계산 사실 / 추론 / 확인불가를 구분하고 근거(파일:위치, 수치)를 적어라.
+
+결과는 round120_기신평_PPT검증/codex.md 하나만 한국어로 작성하라. 맨 위에 3줄 요약(오류 유무 / 가장 중요한 발견 / 제출 전 꼭 고칠 것). 발견 사항은 표(슬라이드 | 항목 | 슬라이드 값 | 원자료 값·위치 | 판정 | 심각도)로 정리하라. git 명령은 실행하지 말 것(커밋·push는 사용자 승인 후 Claude가 수행). 마지막 줄에 __DONE__.

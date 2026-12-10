@@ -1,0 +1,5 @@
+작업 폴더: round121_기신평_3D검증 (이 폴더의 PROBLEM.md와 inputs/ 만 읽을 것. claude.md 는 읽지 말 것 = blind. inputs/ 와 다른 파일 수정 금지.)
+
+PROBLEM.md의 요구 1~6을 독립적으로 수행하라. node로 test_eng.js를 실행하고, 3D 색·좌표는 ui.html 소스를 읽어 판단하되 가능하면 node에서 eng.js로 두 모델을 풀어 M.id·M.R·M.Z를 직접 검사하라(i = 0, NI−1 행의 모든 j 유효성, 좌표 범위). 헤드리스 Chrome(C:/Program Files/Google/Chrome/Application/chrome.exe)과 scripts/cdp_*.js 실행이 가능하면 출력은 이 라운드 폴더 아래 run/ 에만 쓰고, 불가하면 "확인불가"로 적어라. captures/ PNG는 직접 보라.
+
+결과는 round121_기신평_3D검증/codex.md 하나만 한국어로 작성하라. 맨 위 3줄 요약(결함 유무 / 가장 중요한 발견 / 제출 전 꼭 고칠 것). 발견 사항은 표(항목 | 근거 | 판정 | 심각도). git 명령은 실행하지 말 것(커밋·push는 사용자 승인 후 Claude가 수행). 마지막 줄에 __DONE__.
