@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>압력용기 SCL 응력선형화</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;600&family=Noto+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* VOICE: 응력해석 계산서처럼 정확하고 차분하게 — 판정과 근거가 먼저.
+   IDEA: 압력용기 설계보고서의 r–z 단면도 + ASME 선형화 표.
+   PICTURE: 실척 r–z 단면(메쉬·응력 컨투어·s 눈금·SCL)이 첫 화면의 그림, 클릭으로 SCL을 놓는다.
+   COLOUR and TYPE: steel 밴드 #3d6b8c, 잉크 #10223a, 주황 #ff7a1a는 최소 여유 항목에만. Outfit 숫자 + Inter/Noto Sans KR.
+   LAYOUT: 좌측 입력 패널 | 우측 결과 탭. 900px 이하에서는 결과 → 입력 순으로 쌓기. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fa,#0b1622);--panel:light-dark(#ffffff,#112033);--ink:light-dark(#10223a,#e6eef7);--mut:light-dark(#4b5d73,#9fb1c6);--line:light-dark(#d5e0ea,#24384f);--band:light-dark(#3d6b8c,#1d3e57);--bandink:light-dark(#ffffff,#eaf4ff);--acc:#ff7a1a;--ok:light-dark(#0a7d33,#3fca6b);--bad:light-dark(#c8371e,#ff6b52);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00a383,#00a888);--s7:light-dark(#6a4ce2,#9887ef);--grid:light-dark(#e6edf3,#1c2f45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2,.big{font-family:Outfit,Inter,"Noto Sans KR",sans-serif}
+.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--band);color:var(--bandink);padding:20px max(3vw,16px) 16px}
+.top .row{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:flex-end;justify-content:space-between;max-width:1440px;margin:0 auto}
+.top h1{font-size:clamp(22px,2.8vw,34px);line-height:1.12;margin:0 0 4px;font-weight:600;text-wrap:balance}
+.top p{margin:0;font-size:14px;opacity:.9}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 26px}
+.kpi b{display:block;font:600 clamp(20px,2.3vw,28px)/1.1 Outfit,sans-serif;white-space:nowrap}
+.kpi span{font-size:13px;opacity:.9}
+.pre{display:flex;flex-wrap:wrap;gap:8px}
+.pre button{font:600 14px Inter,"Noto Sans KR",sans-serif;background:none;border:1.5px solid currentColor;color:inherit;border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+.pre button[aria-pressed=true]{background:var(--bandink);color:var(--band)}
+</style>
+<header class="top">
+  <div class="row">
+    <div>
+      <p>축대칭 압력용기 — 탄성 FEA · SCL 응력선형화(ASME VIII-2 Annex 5-A) · ASME III NB-3200</p>
+      <h1 id="headline">해석 중…</h1>
+      <p id="subline"></p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="pre" role="group" aria-label="프리셋">
+      <button id="pMine" aria-pressed="true">본인 문제 (끝자리 4)</button><button id="pVer" aria-pressed="false">공통 검증 모델</button>
+    </div>
+    <div class="pre" role="group" aria-label="단위계">
+      <button id="uSI" aria-pressed="true">SI (mm · MPa)</button><button id="uUS" aria-pressed="false">US (in · ksi · psi)</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:350px minmax(0,1fr);gap:18px;max-width:1440px;margin:0 auto;padding:18px max(2vw,12px) 40px}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 14px 14px;align-self:start;position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto}
+aside details{border-bottom:1px solid var(--line);padding:6px 0}
+aside summary{font-weight:600;cursor:pointer;padding:8px 0;min-height:40px;display:flex;align-items:center}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 108px 46px;gap:6px;align-items:center;margin:5px 0;font-size:13.5px}
+.f label{color:var(--mut)}
+.f .u{font-size:12px;color:var(--mut)}
+.f.sel{grid-template-columns:minmax(0,1fr) 190px}
+.f.txt{grid-template-columns:minmax(0,1fr) 160px}
+input,select{font:15px Inter,"Noto Sans KR",sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 7px;width:100%;min-height:36px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input[type=checkbox]{width:20px;min-height:20px}
+.note{font-size:12.5px;color:var(--mut);margin:4px 0 6px}
+.warn{font-size:13px;color:var(--bad);margin:4px 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{font:600 14px Inter,"Noto Sans KR",sans-serif;border:1.5px solid var(--ink);background:none;color:var(--ink);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg)}
+.btn.sm{padding:4px 9px;min-height:32px;font-size:13px}
+.scl{border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:8px 0}
+.scl .hd{display:flex;gap:6px;align-items:center}
+.scl .g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:4px}
+.scl .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;margin-top:4px}
+.scl input,.scl select{font-size:13.5px;min-height:32px;padding:4px 6px}
+.scl .lab{font-size:11.5px;color:var(--mut)}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none;order:2}}
+</style>
+<div class="wrap">
+<aside aria-label="입력">
+  <details open><summary>형상 · 치수</summary><div id="g_geo"></div><p class="note" id="geoNote"></p></details>
+  <details open><summary>재료 · 하중</summary><div id="g_mat"></div><p class="note" id="matNote"></p></details>
+  <details><summary>메쉬 · 요소</summary><div id="g_mesh"></div><p class="note">요소: 8절점 2차 축대칭(Abaqus CAX8 대응), 구조격자. 두께 방향 n_t개, 불연속부 근처 정사각형(h₀ = t/n_t)에서 길이 방향으로 점차 성장(최대 종횡비 = 최대 요소 배율).</p></details>
+  <details open><summary>SCL (응력분류선)</summary><div id="g_scl"></div>
+    <div class="btns" style="margin-top:6px"><button class="btn sm" id="addS">+ SCL (s 입력)</button><button class="btn sm" id="addRZ">+ SCL ((r,z) 입력)</button></div>
+    <p class="note">단면 뷰에서 내면 근처를 클릭해도 SCL이 생깁니다. 분류(P<sub>m</sub>/P<sub>L</sub>, P<sub>b</sub>/Q)와 근거를 SCL마다 고르세요.</p></details>
+  <details><summary>hot spot 탐색 구간 (가점)</summary><div id="g_scan"></div></details>
+  <details><summary>보고서 머리말</summary><div id="g_id"></div><p class="note">학번·성명은 비워 두면 보고서에도 공란으로 나옵니다.</p></details>
+  <div id="warns"></div>
+  <div class="btns"><button class="btn" id="bSaveJ">입력 저장 (.json)</button><label class="btn" style="display:inline-flex;align-items:center">입력 불러오기<input type="file" id="fJson" accept=".json,application/json" hidden></label><button class="btn" id="bInp">Abaqus .inp</button><button class="btn" id="reset">기본값 복원</button></div>
+  <p class="note" id="ioMsg" role="status"></p>
+</aside>
+
+<main>
+<style>
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:2px solid var(--line);margin-bottom:14px}
+.tabs button{font:600 14px Inter,"Noto Sans KR",sans-serif;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;color:var(--mut);padding:10px 11px;min-height:44px;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.card h2{font-size:20px;margin:0 0 4px;font-weight:600}
+.card h3{font-size:15px;margin:14px 0 6px}
+.card p.lead{margin:0 0 10px;color:var(--mut);font-size:14px}
+.fig{position:relative;min-height:300px}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.fig.tall{min-height:360px}.fig.short{min-height:250px}.fig.sec{min-height:min(76vh,720px)}
+.fig.sec canvas{touch-action:none;cursor:crosshair}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:5px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:3}
+.readout{position:absolute;left:8px;bottom:8px;font-size:12.5px;background:color-mix(in srgb,var(--panel) 85%,transparent);padding:3px 7px;border-radius:6px;pointer-events:none}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12.5px;color:var(--mut);font-weight:600}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pass{color:var(--ok);font-weight:600;white-space:nowrap}.fail{color:var(--bad);font-weight:600;white-space:nowrap}
+.gov td{background:light-dark(#fff3ea,#2a1f16)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.eq{font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:15px;background:var(--bg);border-left:3px solid var(--s1);padding:6px 10px;margin:6px 0;overflow-x:auto;white-space:nowrap}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin:4px 0}
+.leg i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid currentColor}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 8px;font-size:13.5px}
+.ctl select{width:auto}
+.abq input{min-height:30px;padding:3px 6px;font-size:13.5px;width:96px}
+.fig.auto{min-height:120px}
+.ctl input[type=range]{width:180px;min-height:0;padding:0}
+@media(max-width:600px){table{font-size:13px}th,td{padding:5px 4px}}
+</style>
+<nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-t="sum" aria-selected="true">단면 · SCL</button>
+  <button role="tab" data-t="mesh" aria-selected="false">메쉬 · 수렴</button>
+  <button role="tab" data-t="def" aria-selected="false">변형 · 표면응력</button>
+  <button role="tab" data-t="scl" aria-selected="false">SCL 선형화</button>
+  <button role="tab" data-t="asm" aria-selected="false">강도 평가</button>
+  <button role="tab" data-t="scan" aria-selected="false">SI 분포 (가점)</button>
+  <button role="tab" data-t="3d" aria-selected="false">3D</button>
+  <button role="tab" data-t="calc" aria-selected="false">계산 근거</button>
+  <button role="tab" data-t="ver" aria-selected="false">검증</button>
+  <button role="tab" data-t="rep" aria-selected="false">보고서</button>
+</nav>
+
+<section data-p="sum">
+  <div class="card">
+    <h2 id="secTitle">r–z 단면 (실척)</h2>
+    <div class="ctl"><label>컨투어 <select id="cField"><option value="SI">Tresca stress intensity</option><option value="th">σ_θ (hoop)</option><option value="r">σ_r</option><option value="z">σ_z</option><option value="rz">τ_rz</option><option value="none">없음</option></select></label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cMesh" checked> 메쉬</label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cTick" checked> s 눈금</label>
+      <button class="btn sm" id="cFit">전체 보기</button><button class="btn sm" id="cZoom">불연속부 확대</button></div>
+    <p class="lead">휠 = 확대/축소 · 빈 곳 끌기 = 이동 · <b>내면 근처 클릭 = SCL 추가</b> · SCL 끌기 = s를 따라 이동. 기준점 s = 0은 주황 점입니다.</p>
+    <div class="fig sec" id="figSec"><canvas id="cv"></canvas><div class="readout" id="readout"></div></div>
+  </div>
+  <div class="card"><h2>SCL 요약</h2><p class="lead" id="sumLead"></p><div class="scroll"><table id="sumTable"></table></div></div>
+  <div class="card"><h2>판정별 이용률 (계산값 ÷ 허용값)</h2><p class="lead">막대가 100 % 선을 넘으면 불만족입니다. 주황 = 가장 작은 여유 항목. 막대에 마우스를 올리면 값이 나옵니다.</p><div class="fig auto" id="figUtil"></div></div>
+</section>
+
+<section data-p="mesh" hidden>
+  <div class="grid2">
+    <div class="card"><h2>메쉬 · 경계조건</h2><div id="meshBox"></div></div>
+    <div class="card"><h2>메쉬 수렴성</h2><p class="lead">n<sub>t</sub>를 ½배·1배·2배로 바꿔 같은 SCL을 다시 선형화합니다. 마지막 두 단계 차이 ≤ 2 %가 기준입니다.</p><div id="convBox"><button class="btn" id="bConv">수렴성 계산</button></div></div>
+  </div>
+</section>
+
+<section data-p="def" hidden>
+  <div class="card"><h2>변형 형상</h2>
+    <div class="ctl"><label style="display:flex;gap:8px;align-items:center">변형 배율 <input id="dScale" type="range" min="0" max="3000" step="10"> <b id="dScaleV"></b></label><button class="btn sm" id="dAuto">자동 배율</button></div>
+    <p class="lead" id="defLead"></p>
+    <div class="fig sec" id="figDef"><canvas id="cvDef"></canvas><div class="readout" id="defRead"></div></div><div class="leg" id="defLeg"></div>
+  </div>
+  <div class="card"><h2>내면 변위 분포</h2><p class="lead">u_r = 반경 방향, u_z = 축 방향, u_n = 벽 두께 방향(내면→외면 쪽이 +) 변위. 세로 점선 = SCL 위치.</p><div class="leg" id="dispLeg"></div><div class="fig tall" id="figDisp"></div></div>
+  <div class="card"><h2>표면 응력 분포 (절점 평균)</h2><div class="ctl"><label>면 <select id="sfSide"><option value="i">내면</option><option value="o">외면</option></select></label></div>
+    <p class="lead">σ_m = 표면을 따른 경선 방향, σ_θ = 원주, σ_n = 표면 법선. 요소 경계에서 평균한 절점값이라 SCL 선형화표의 전체응력과 조금 다를 수 있습니다. 내면 σ_n ≈ −P, 외면 σ_n ≈ 0이 경계조건 검산입니다.</p>
+    <p class="note" id="sfRes"></p><div class="leg" id="sfLeg"></div><div class="fig tall" id="figSurf"></div></div>
+</section>
+
+<section data-p="scl" hidden>
+  <div class="card"><h2>SCL별 선형화 결과</h2><div class="ctl"><label>SCL <select id="sclSel"></select></label></div><p class="lead" id="sclLead"></p><div class="scroll"><table id="sclTable"></table></div></div>
+  <div class="card"><h2>두께 방향 응력 분포 — 전체(실선) vs 선형화(점선)</h2><div class="leg" id="ttLeg"></div><div class="fig tall" id="figTT"></div></div>
+</section>
+
+<section data-p="asm" hidden>
+  <div class="card"><h2>NB-3221~3222 판정표</h2><p class="lead" id="asmLead"></p><div class="scroll"><table id="asmTable"></table></div></div>
+  <div class="card"><h2>응력분류 근거 (NB-3217)</h2><div class="scroll"><table id="clsTable"></table></div></div>
+</section>
+
+<section data-p="scan" hidden>
+  <div class="card"><h2 id="scanTitle">s에 따른 선형화 stress intensity</h2><p class="lead" id="scanLead"></p><div class="leg" id="scanLeg"></div><div class="fig tall" id="figScan"></div></div>
+</section>
+
+<section data-p="3d" hidden>
+  <div class="card"><h2>3D 회전체 (270°)</h2>
+    <p class="lead">r–z 단면을 축 둘레로 270° 돌려 그린 용기입니다. 색 = 절점 평균 Tresca stress intensity. 마우스로 돌리고, 휠로 확대합니다. 변형 배율을 올리면 변위를 확대해 보여 줍니다(0 = 실제 형상).</p>
+    <div class="ctl"><button class="btn sm" id="b3rot">회전 정지</button><label style="display:flex;gap:8px;align-items:center">변형 배율 <input id="b3sc" type="range" min="0" max="3000" step="10" value="0"> <b id="b3scV">×0</b></label></div>
+    <div class="fig tall" id="fig3d" style="min-height:460px"></div><div class="leg" id="leg3d"></div>
+  </div>
+</section>
+
+<section data-p="calc" hidden><div class="card" id="calcBox"></div></section>
+<section data-p="ver" hidden><div class="card" id="verBox"></div><div class="card" id="abqBox"></div></section>
+<section data-p="rep" hidden>
+  <div class="card"><h2>보고서 내보내기</h2>
+    <p class="lead">버튼 하나로 Word(.docx) 보고서를 브라우저에서 생성합니다(docx 8.5.0). 머리말 학번·성명 + 8개 항목: 입력 요약, 메쉬·수렴·평형, 응력 분포(컨투어·변형 형상·변위·표면응력), SCL 위치, SCL 선형화, 응력분류 근거, 판정표, 결론과 한계.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;max-width:520px"><div class="f txt" style="flex:1 1 220px"><label for="r_sid">학번</label><input id="r_sid" type="text" autocomplete="off"></div><div class="f txt" style="flex:1 1 220px"><label for="r_sname">성명</label><input id="r_sname" type="text" autocomplete="off"></div></div>
+    <p class="note">여기와 좌측 "보고서 머리말" 칸은 같은 값입니다. 입력하면 Word·HTML 보고서 머리말에 자동으로 들어가고 브라우저에 저장됩니다(비우면 공란).</p>
+    <div class="btns"><button class="btn pri" id="bDocx">Word 보고서 (.docx)</button><button class="btn" id="bHtml">HTML 보고서</button></div>
+    <p class="note" id="repMsg" role="status"></p>
+  </div>
+  <div class="card" id="repPreview"></div>
+</section>
+</main>
+</div>
+
+<script>
+/*__ENG__*/
+</script>
+<script>
+{
+'use strict';
+var E = ENG, $ = function (s) { return document.querySelector(s); };
+var LIBS = 'docx 8.5.0 (jsDelivr UMD), three.js r128 + OrbitControls (3D), 나머지(FEA·선형화·차트·도면)는 이 파일의 자체 JavaScript';
+function f2(v, p) { return (v == null || !isFinite(v)) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: p, maximumFractionDigits: p }); }
+/* units: everything is computed in SI (mm, N, MPa); US only converts what is shown and typed */
+var UNIT = 'SI';
+var DIM = { L: ['mm', 'in', 1 / 25.4, 2], S: ['MPa', 'ksi', 0.1450377377, 1], P: ['MPa', 'psi', 145.0377377, -2], F: ['N', 'lbf', 0.2248089431, 0] }; // [SI label, US label, SI->US factor, extra US decimals]
+function US() { return UNIT === 'US'; }
+function cf(d) { return US() ? DIM[d][2] : 1; }
+function un(d) { return DIM[d][US() ? 1 : 0]; }
+function fu(v, d, p) { return f2(v * cf(d), Math.max(0, p + (US() ? DIM[d][3] : 0))); }
+function dv(v, d) { return v == null || v === '' ? '' : +(v * cf(d)).toPrecision(7); } // value shown in an input box
+function mp(v, p) { return fu(v, 'S', p == null ? 2 : p) + ' ' + un('S'); }
+function mm(v, p) { return fu(v, 'L', p == null ? 1 : p) + ' ' + un('L'); }
+function pr(v, p) { return fu(v, 'P', p == null ? 2 : p) + ' ' + un('P'); }
+function uTxt(t) { if (!US()) return t; var dp = function (x) { return (x.split('.')[1] || '').length; }; // engine messages (boundary conditions, errors)
+  return String(t).replace(/(-?\d+(?:\.\d+)?) mm/g, function (m, x) { return mm(+x, 1); }).replace(/P = (\d+(?:\.\d+)?) MPa/g, function (m, x) { return 'P = ' + pr(+x, 2); }).replace(/(-?\d+(?:\.\d+)?) MPa/g, function (m, x) { return mp(+x, dp(x)); }); }
+function pc(v, p) { return (v >= 0 ? '+' : '') + f2(v * 100, p == null ? 1 : p) + ' %'; }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+var SHAPES = [['ell21', '원통 + 2:1 반타원형 헤드'], ['hemi', '원통 + 반구형 헤드 (동일 두께)'], ['taper', '원통 두께천이 (외면 1:3 taper)'], ['cyl', '직선 원통 (공통 검증 모델)']];
+/* ASME BPVC II-D (Metric) 2019, Table 2A (Sm, Section III Class 1) & Table TM-1 (E). 값은 PDF에서 직접 추출: [이름, Table 2A Line, PDF 쪽, Su, Sy, III 최대온도 °C, TM-1 행, Sm(MTEMP 순)] */
+var MTEMP = [40, 65, 100, 125, 150, 200, 250, 300, 325, 350, 375, 400, 425];
+var MATS = {
+  'SA516-70': ['SA-516 Gr.70 (탄소강 판재)', 38, '354–356', 485, 260, 371, 'C', [161, 161, 160, 157, 154, 149, 143, 136, 132, 129, 124]],
+  'SA106-B': ['SA-106 Gr.B (탄소강 무계목관)', 46, '350–352', 415, 240, 371, 'C', [138, 138, 138, 138, 138, 137, 132, 126, 122, 118, 115]],
+  'SA533-B1': ['SA-533 Type B Cl.1 (Mn–Mo–Ni 판재, RPV)', 19, '378–380', 550, 345, 371, 'A', [184, 184, 184, 184, 184, 184, 184, 184, 184, 184, 184]],
+  'SA508-3-1': ['SA-508 Gr.3 Cl.1 (Ni–Mo–Cr 단조재, RPV)', 42, '378–380', 550, 345, 371, 'B', [184, 184, 184, 184, 184, 184, 184, 184, 184, 184, 184]],
+  'SA240-304': ['SA-240 Type 304 (18Cr–8Ni 판재)', 31, '398–400', 515, 205, 427, 'G', [138, 138, 138, 138, 138, 129, 122, 116, 114, 111, 109, 107, 105]],
+  'SA240-316': ['SA-240 Type 316 (16Cr–12Ni–2Mo 판재)', 7, '390–392', 515, 205, 427, 'G', [138, 138, 138, 138, 138, 134, 126, 119, 116, 114, 112, 111, 110]]
+};
+var TM1T = [25, 100, 150, 200, 250, 300, 350, 400, 450], TM1 = { // ×10³ MPa
+  C: ['탄소강 C ≤ 0.30 %', [202, 198, 195, 192, 189, 185, 179, 171, 162]], A: ['Group A (C–Mo, Mn 강)', [200, 196, 193, 190, 187, 183, 177, 170, 160]],
+  B: ['Group B (Ni 강)', [191, 187, 184, 181, 178, 174, 171, 167, 163]], G: ['Group G (오스테나이트계)', [195, 189, 186, 183, 179, 176, 172, 169, 165]] };
+function matSm(d) { var m = MATS[d.mat]; return m ? m[7][MTEMP.indexOf(+d.Tdes)] : undefined; }
+function tm1E(m, T) { var y = TM1[m[6]][1], i = 1; while (i < TM1T.length - 1 && T > TM1T[i]) i++; return y[i - 1] + (y[i] - y[i - 1]) * (T - TM1T[i - 1]) / (TM1T[i] - TM1T[i - 1]); }
+function matNote() {
+  var m = MATS[inp.mat], el = $('#matNote'); if (!el) return;
+  el.innerHTML = !m ? '재료를 고르면 S<sub>m</sub>이 ASME II-D Table 2A 값으로 채워집니다. S<sub>m</sub>을 직접 고치면 "직접 입력"으로 바뀝니다.'
+    : 'ASME II-D (Metric) 2019, Table 2A Line ' + m[1] + ' (PDF ' + m[2] + '쪽): S<sub>u</sub> ' + m[3] + ', S<sub>y</sub> ' + m[4] + ' MPa, Section III 최대 ' + m[5] + ' °C. ' +
+      '참고 E (Table TM-1, ' + TM1[m[6]][0] + ', ' + inp.Tdes + ' °C 보간) ≈ ' + Math.round(tm1E(m, +inp.Tdes)) + ' GPa — E는 자동으로 바꾸지 않습니다(문제 지정값 사용).';
+}
+var FIELDS = [
+  ['g_geo', 'shape', '형상', 'sel', SHAPES],
+  ['g_geo', 'Ri', '내반경 R_i', 'num', 'L'], ['g_geo', 't', '두께 t (테이퍼: 얇은 쪽 t₁)', 'num', 'L'],
+  ['g_geo', 't2', '두꺼운 쪽 두께 t₂', 'num', 'L', 'taper'], ['g_geo', 'Lcyl', '원통 길이', 'num', 'L', 'cyl'],
+  ['g_geo', 'endBC', '끝단 조건', 'sel', [['planeStrain', '양 끝 u_z = 0 (plane strain)'], ['closedEnd', 'closed-end 축하중']], 'cyl'],
+  ['g_geo', 'LcF', '원통 길이 계수 (×√(R·t))', 'num', '', 'notcyl'],
+  ['g_mat', 'mat', '재료 (ASME II-D)', 'sel', [['', '직접 입력']].concat(Object.keys(MATS).map(function (k) { return [k, MATS[k][0]]; }))],
+  ['g_mat', 'Tdes', '설계온도 (°C 이하)', 'sel', MTEMP.map(function (T) { return [String(T), String(T)]; })],
+  ['g_mat', 'E', '탄성계수 E', 'num', 'S'], ['g_mat', 'nu', '푸아송비 ν', 'num', ''], ['g_mat', 'Sm', '설계응력강도 S_m', 'num', 'S'], ['g_mat', 'P', '내압 P', 'num', 'P'],
+  ['g_mesh', 'nt', '두께 방향 요소 수 n_t', 'num', '개'], ['g_mesh', 'grow', '길이 방향 성장률', 'num', ''], ['g_mesh', 'hmaxF', '최대 요소 배율 (×h₀)', 'num', ''],
+  ['g_mesh', 'integ', '적분', 'sel', [['full', '완전적분 3×3 (CAX8)'], ['reduced', '감차적분 2×2 (CAX8R)']]],
+  ['g_mesh', 'nScl', 'SCL 적분점 수 (홀수)', 'num', '개'],
+  ['g_scan', 'scan0', '탐색 시작 s', 'num', 'L'], ['g_scan', 'scan1', '탐색 끝 s', 'num', 'L'], ['g_scan', 'scanN', '탐색 SCL 개수', 'num', '개'],
+  ['g_id', 'sid', '학번', 'txt'], ['g_id', 'sname', '성명', 'txt']
+];
+var SURF = null, DEFSF = null; // surface data; deformation scale (null = auto)
+var inp = E.defaults(), res = null, SCLR = [], scan = null, conv = null, verR = null, curPreset = 'mine', selScl = 0;
+try { var sv = JSON.parse(localStorage.getItem('vesselSCL') || 'null'); if (sv) inp = mergeInp(sv); } catch (e) {}
+function mergeInp(o) { var d = E.preset(o.shape === 'cyl' ? 'verify' : 'mine'); Object.keys(d).forEach(function (k) { if (k in o) d[k] = o[k]; }); if (!d.abq || typeof d.abq !== 'object') d.abq = {}; if (!d.abq.ver || typeof d.abq.ver !== 'object') d.abq.ver = {}; if (!d.abq.scl || typeof d.abq.scl !== 'object') d.abq.scl = {};
+  if (!SHAPES.some(function (s) { return s[0] === d.shape; })) throw new Error('알 수 없는 형상: ' + d.shape);
+  if (!Array.isArray(d.scl) || d.scl.some(function (c) { return !c || typeof c !== 'object' || ['s', 'rz', 'auto', 'crown'].indexOf(c.mode) < 0; })) throw new Error('SCL 목록 형식이 잘못되었습니다');
+  ['Ri', 't', 't2', 'P', 'Sm', 'E', 'nu', 'nt', 'Tdes'].forEach(function (k) { d[k] = +d[k]; });
+  if (!(d.mat in MATS) || matSm(d) !== d.Sm) d.mat = ''; // 옛 저장 파일이나 S_m을 고친 경우 표 값과 다르면 직접 입력으로
+  return d; }
+
+function buildForm() {
+  FIELDS.forEach(function (f) {
+    var box = document.getElementById(f[0]), id = 'i_' + f[1], row = document.createElement('div');
+    row.dataset.show = f[5] || (f[3] === 'sel' ? (f[5] || '') : '');
+    if (f[3] === 'sel') { row.className = 'f sel'; row.innerHTML = '<label for="' + id + '">' + esc(f[2]) + '</label><select id="' + id + '">' + f[4].map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('') + '</select>'; }
+    else if (f[3] === 'txt') { row.className = 'f txt'; row.innerHTML = '<label for="' + id + '">' + esc(f[2]) + '</label><input id="' + id + '" type="text" autocomplete="off">'; }
+    else { row.className = 'f'; row.innerHTML = '<label for="' + id + '">' + esc(f[2]) + '</label><input id="' + id + '" type="number" step="any" inputmode="decimal"><span class="u">' + esc(DIM[f[4]] ? un(f[4]) : f[4]) + '</span>'; }
+    box.appendChild(row);
+    var el = document.getElementById(id);
+    el.addEventListener(f[3] === 'sel' ? 'change' : 'input', function () { readField(f);
+      if (f[1] === 'mat' || f[1] === 'Tdes') { inp.Tdes = +inp.Tdes; var sm = matSm(inp); if (sm) inp.Sm = sm; writeForm(); }
+      if (f[1] === 'Sm' && inp.mat && matSm(inp) !== inp.Sm) { inp.mat = ''; $('#i_mat').value = ''; matNote(); }
+      if (f[1] === 'shape') { var keep = { sid: inp.sid, sname: inp.sname }; inp = Object.assign(E.preset(inp.shape === 'cyl' ? 'verify' : 'mine'), { shape: inp.shape }, keep); if (inp.shape !== 'ell21' && inp.shape !== 'cyl') shapeDefaults(); writeForm(); renderSclEditor(); } if (f[3] === 'txt') { $('#r_' + f[1]).value = inp[f[1]]; saveLS(); renderRep(); return; } schedule(); });
+  });
+}
+function shapeDefaults() { // reasonable starting values when switching shape
+  if (inp.shape === 'hemi') Object.assign(inp, { Ri: 600, t: 50, P: 12, Sm: 161 });
+  if (inp.shape === 'taper') Object.assign(inp, { Ri: 600, t: 40, t2: 70, P: 10, Sm: 184, mat: '', scan0: -300, scan1: 400,
+    scl: [{ name: 'A 얇은 원통 원거리', mode: 's', s: -500, mem: 'Pm', ben: 'Q' }, { name: 'B 테이퍼 시작', mode: 's', s: 0, mem: 'PL', ben: 'Q' }, { name: 'C hot spot', mode: 'auto', s: 0, mem: 'PL', ben: 'Q' }, { name: 'D 두꺼운 쪽 일반부', mode: 's', s: 600, mem: 'Pm', ben: 'Q' }] });
+  if (inp.shape === 'hemi') inp.scl[3] = { name: 'D 헤드 crown', mode: 'crown', mem: 'Pm', ben: 'Pb' };
+}
+function readField(f) {
+  var el = document.getElementById('i_' + f[1]);
+  if (f[3] === 'sel' || f[3] === 'txt') { inp[f[1]] = el.value; return; }
+  var v = parseFloat(el.value); if (isFinite(v)) inp[f[1]] = DIM[f[4]] ? v / cf(f[4]) : v;
+}
+function writeForm() {
+  FIELDS.forEach(function (f) { var el = document.getElementById('i_' + f[1]); el.value = inp[f[1]] == null ? '' : DIM[f[4]] ? dv(inp[f[1]], f[4]) : inp[f[1]]; if (DIM[f[4]]) el.parentNode.querySelector('.u').textContent = un(f[4]); });
+  $('#uSI').setAttribute('aria-pressed', !US()); $('#uUS').setAttribute('aria-pressed', US());
+  document.querySelectorAll('aside .f').forEach(function (row) {
+    var s = row.dataset.show; row.hidden = s === 'taper' ? inp.shape !== 'taper' : s === 'cyl' ? inp.shape !== 'cyl' : s === 'notcyl' ? inp.shape === 'cyl' : false;
+  });
+  matNote(); ['sid', 'sname'].forEach(function (k) { $('#r_' + k).value = inp[k] || ''; });
+  $('#pMine').setAttribute('aria-pressed', curPreset === 'mine'); $('#pVer').setAttribute('aria-pressed', curPreset === 'verify');
+}
+function validate() {
+  var w = [];
+  if (!(inp.Ri > 0) || !(inp.t > 0)) w.push('R_i, t는 양수여야 합니다.');
+  if (inp.shape === 'taper' && !(inp.t2 > inp.t)) w.push('테이퍼: t₂ > t₁ 이어야 합니다.');
+  if (!(inp.nu > 0 && inp.nu < 0.5)) w.push('ν는 0~0.5 사이여야 합니다.');
+  if (!(inp.E > 0 && inp.P > 0 && inp.Sm > 0)) w.push('E, P, S_m은 양수여야 합니다.');
+  if (MATS[inp.mat] && !matSm(inp)) w.push(MATS[inp.mat][0] + ': ' + inp.Tdes + ' °C는 Section III 사용 한계(' + MATS[inp.mat][5] + ' °C)를 넘어 Table 2A에 S_m이 없습니다. S_m은 바뀌지 않았습니다.');
+  if (!(inp.nt >= 1 && inp.nt <= 16)) w.push('n_t는 1~16입니다.');
+  if (inp.shape !== 'cyl' && inp.LcF < 5) w.push('원통 길이 계수 < 5: 문제 1-2의 5√(R·t) 조건 위반.');
+  if (!(inp.grow > 0) || !(inp.hmaxF >= 1)) w.push('성장률 > 0, 최대 배율 ≥ 1이어야 합니다.');
+  if (!(inp.scan1 > inp.scan0)) w.push('hot spot 탐색: 끝 s가 시작 s보다 커야 합니다.');
+  else if (inp.Ri > 0 && inp.t > 0) { try { var gg = E.makeGeom(inp); if (inp.scan1 <= gg.sMin || inp.scan0 >= gg.sMax) w.push('hot spot 탐색 구간이 모델 범위(s = ' + fu(gg.sMin, 'L', 1) + ' ~ ' + mm(gg.sMax, 1) + ') 밖입니다.'); } catch (e) {} }
+  inp.nt = Math.round(inp.nt); inp.nScl = Math.max(11, Math.round(inp.nScl) | 1); inp.scanN = Math.max(4, Math.min(200, Math.round(inp.scanN)));
+  return w;
+}
+
+/* ---------- SCL editor ---------- */
+var MODES = [['s', 's 값'], ['rz', '(r,z) 직접'], ['auto', 'hot spot 자동'], ['crown', '끝단 (헤드 crown / 끝)']];
+function renderSclEditor() {
+  var box = $('#g_scl');
+  box.innerHTML = inp.scl.map(function (sc, i) {
+    var R = SCLR[i], ab = R && R.en ? ' A(' + fu(R.en.A[0], 'L', 1) + ', ' + fu(R.en.A[1], 'L', 1) + ') → B(' + fu(R.en.B[0], 'L', 1) + ', ' + fu(R.en.B[1], 'L', 1) + ') ' + un('L') : '';
+    return '<div class="scl" data-i="' + i + '"><div class="hd"><input data-k="name" value="' + esc(sc.name) + '" aria-label="SCL 이름"><select data-k="mode" aria-label="위치 지정 방식" style="width:140px">' + MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === sc.mode ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select><button class="btn sm" data-del="' + i + '" aria-label="삭제">✕</button></div>' +
+      (sc.mode === 's' ? '<div class="g2"><label class="lab">s [' + un('L') + ']<input data-k="s" type="number" step="any" value="' + dv(sc.s, 'L') + '"></label><span class="lab" style="align-self:end">' + ab + '</span></div>' : '') +
+      (sc.mode === 'rz' ? '<div class="g4">' + ['ri', 'zi', 'ro', 'zo'].map(function (k, j) { return '<label class="lab">' + ['내면 r', '내면 z', '외면 r', '외면 z'][j] + ' [' + un('L') + ']<input data-k="' + k + '" type="number" step="any" value="' + dv(sc[k], 'L') + '"></label>'; }).join('') + '</div>' : '') +
+      (sc.mode === 'auto' || sc.mode === 'crown' ? '<p class="lab" style="margin:4px 0">' + (sc.mode === 'auto' ? '탐색 구간 최대 SI(m+b) 위치, s = ' + (R && R.en ? fu(R.en.s, 'L', 1) : '—') + ' ' + un('L') + '.' : '') + ab + '</p>' : '') +
+      '<div class="g2"><label class="lab">막응력 분류<select data-k="mem"><option value="Pm"' + (sc.mem === 'Pm' ? ' selected' : '') + '>P_m 일반 1차 막</option><option value="PL"' + (sc.mem === 'PL' ? ' selected' : '') + '>P_L 국부 1차 막</option></select></label><label class="lab">굽힘응력 분류<select data-k="ben"><option value="Pb"' + (sc.ben === 'Pb' ? ' selected' : '') + '>P_b 1차 굽힘</option><option value="Q"' + (sc.ben === 'Q' ? ' selected' : '') + '>Q 2차</option></select></label></div>' +
+      '<p class="warn" data-w' + (R && (R.warn || R.err) ? '>⚠ ' + esc(R.warn || R.err) : ' hidden>') + '</p>' +
+      '<label class="lab">근거 (NB-3217)<input data-k="basis" value="' + esc(sc.basis || '') + '" placeholder="' + esc(defaultBasis(sc)) + '"></label></div>';
+  }).join('');
+}
+function defaultBasis(sc) { var m = sc.mem || 'Pm'; return (m === 'Pm' && sc.mode === 'crown' ? E.BASIS.PmCrown : E.BASIS[m]) + ' / ' + E.BASIS[sc.ben || 'Q']; }
+$('#g_scl').addEventListener('input', function (ev) {
+  var c = ev.target.closest('.scl'); if (!c || !ev.target.dataset.k) return; var sc = inp.scl[+c.dataset.i], k = ev.target.dataset.k;
+  if (['s', 'ri', 'zi', 'ro', 'zo'].indexOf(k) >= 0) { var v = parseFloat(ev.target.value); if (!isFinite(v)) return; sc[k] = v / cf('L'); } else sc[k] = ev.target.value;
+  if (k === 'mode') { if (sc.mode === 'rz' && sc.ri == null && SCLR[+c.dataset.i] && SCLR[+c.dataset.i].en) { var en = SCLR[+c.dataset.i].en; sc.ri = +en.A[0].toFixed(3); sc.zi = +en.A[1].toFixed(3); sc.ro = +en.B[0].toFixed(3); sc.zo = +en.B[1].toFixed(3); } if (sc.mode === 's' && sc.s == null) sc.s = 0; renderSclEditor(); }
+  if (k === 'name' || k === 'basis') { saveLS(); renderTablesOnly(); return; }
+  schedule(k === 'mem' || k === 'ben' ? 0 : 300, true);
+});
+$('#g_scl').addEventListener('click', function (ev) { var d = ev.target.dataset.del; if (d == null) return; inp.scl.splice(+d, 1); selScl = 0; renderSclEditor(); schedule(0, true); });
+function nextName() { return 'SCL-' + (inp.scl.length + 1); }
+$('#addS').addEventListener('click', function () { inp.scl.push({ name: nextName(), mode: 's', s: 0, mem: 'PL', ben: 'Q' }); renderSclEditor(); schedule(0, true); });
+$('#addRZ').addEventListener('click', function () { var g = res ? res.g : E.makeGeom(inp), A = g.p(0), B = E.outerPt(g, 0); inp.scl.push({ name: nextName(), mode: 'rz', ri: A[0], zi: A[1], ro: B[0], zo: B[1], mem: 'PL', ben: 'Q' }); renderSclEditor(); schedule(0, true); });
+
+/* ---------- compute ---------- */
+var timer = null, pending = false, solveGen = 0, stale = false; // pending: edited, recompute not yet run // stale: inputs changed but last solve failed -> res belongs to old inputs
+function schedule(ms, sclOnly) { pending = true; clearTimeout(timer); timer = setTimeout(function () { sclOnly && res && !stale ? runScl() : run(); }, ms == null ? 350 : ms); }
+function notReady() { return !res || stale || pending; }
+function saveLS() { try { localStorage.setItem('vesselSCL', JSON.stringify(inp)); } catch (e) {} }
+function runScl() { // re-linearize only (geometry/mesh unchanged)
+  try { scan = E.scanSI(res, inp.scan0, inp.scan1, inp.scanN, 31); } catch (e) { stale = true; pending = false; $('#headline').textContent = '입력 오류 — ' + uTxt(e.message); return; }
+  pending = false; solveGen++;
+  SCLR = inp.scl.map(function (sc) {
+    var o = { sc: sc };
+    try { if (sc.mode === 'auto') sc.s = +scan.sMax.toFixed(3); o.en = E.sclEnds(res, sc); o.L = E.linearize(res, o.en.A, o.en.B, inp.nScl); o.A = E.assess(o.L, sc, inp.Sm);
+      if (o.en.clamped != null) o.warn = 's = ' + mm(o.en.clamped, 1) + '는 모델 범위 밖이라 s = ' + mm(o.en.s, 1) + '로 옮겼습니다.';
+      if (sc.mode === 'rz') { var th = res.g.th(E.sToNearest(res.g, sc.ri, sc.zi).s); if (Math.abs(o.L.T / th - 1) > 0.02) o.warn = 'SCL 길이 ' + mm(o.L.T, 2) + '가 그 위치 벽 두께 ' + mm(th, 2) + '와 다릅니다. 내면→외면 전두께인지 확인하세요.'; } }
+    catch (e) { o.err = e.message; }
+    return o;
+  });
+  conv = null; saveLS(); render();
+  document.querySelectorAll('#g_scl .scl').forEach(function (c, i) { var w = c.querySelector('[data-w]'), R = SCLR[i], t = R && (R.warn || R.err) || ''; if (w) { w.textContent = t ? '⚠ ' + t : ''; w.hidden = !t; } }); // warnings without re-rendering inputs (keeps focus)
+}
+function run() {
+  var w = validate();
+  $('#warns').innerHTML = w.map(function (x) { return '<p class="warn">⚠ ' + esc(x) + '</p>'; }).join('');
+  if (w.length && w.some(function (x) { return !/위반/.test(x); })) { stale = true; pending = false; $('#headline').textContent = '입력 오류 — 좌측 경고를 확인하세요'; return; }
+  try { res = E.solve(inp); } catch (e) { stale = true; pending = false; $('#headline').textContent = '해석 실패: ' + e.message; return; }
+  stale = false; SURF = E.surface(res);
+  if (!verR) verR = verModel();
+  runScl();
+}
+function verModel() { // common verification model, both end conditions
+  return ['planeStrain', 'closedEnd'].map(function (end) {
+    var p = Object.assign(E.preset('verify'), { endBC: end }), r = E.solve(p), L = E.linearize(r, [100, 25], [150, 25], 101), X = E.lameLin(100, 150, 10, 0.3, end);
+    var siX = { m: Math.max(Math.abs(X.sth.m - X.sr.m), Math.abs(X.sth.m - X.sz.m), Math.abs(X.sr.m - X.sz.m)) };
+    var ia = [X.sr.m, X.sz.m + X.sz.b, X.sth.m + X.sth.b], oa = [X.sr.m, X.sz.m - X.sz.b, X.sth.m - X.sth.b];
+    var si = function (a) { return Math.max(Math.abs(a[0] - a[1]), Math.abs(a[1] - a[2]), Math.abs(a[0] - a[2])); };
+    siX.mb = Math.max(si(ia), si(oa));
+    return { end: end, r: r, L: L, X: X, siX: siX, Fz: E.axialForce(r, 25), Fx: E.expectedAxial(r), S: E.surface(r), Lm: E.lame(100, 150, 10, 0.3, end) };
+  });
+}
+function convergence() {
+  var lv = [Math.max(1, Math.round(inp.nt / 2)), inp.nt, inp.nt * 2];
+  conv = lv.map(function (nt) {
+    var r = E.solve(Object.assign({}, inp, { nt: nt }));
+    return { nt: nt, nd: r.nd, ne: r.M.el.length, time: r.time, v: SCLR.map(function (o) { if (!o.en) return null; var L = E.linearize(r, o.en.A, o.en.B, inp.nScl); return { m: L.SI_m, mb: L.SI_mb, tot: L.SI_tot }; }) };
+  });
+  return conv;
+}
+
+/* ---------- colour ---------- */
+var SEQ = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+function hex(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+function mixc(a, b, t) { a = hex(a); b = hex(b); return 'rgb(' + [0, 1, 2].map(function (i) { return Math.round(a[i] + (b[i] - a[i]) * t); }).join(',') + ')'; }
+function cmap(v, lo, hi) {
+  if (lo < 0 && hi > 0) { var m = Math.max(-lo, hi); return v < 0 ? mixc('#e6e8eb', '#1757ac', Math.min(1, -v / m)) : mixc('#e6e8eb', '#c8371e', Math.min(1, v / m)); }
+  var t = Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1))) * (SEQ.length - 1), i = Math.min(SEQ.length - 2, Math.floor(t));
+  return mixc(SEQ[i], SEQ[i + 1], t - i);
+}
+var probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
+function col(n) { probe.style.color = 'var(' + n + ')'; return getComputedStyle(probe).color || '#888'; }
+function palette() { return { ink: col('--ink'), mut: col('--mut'), grid: col('--grid'), line: col('--line'), s1: col('--s1'), s2: col('--s2'), s3: col('--s3'), s7: col('--s7'), acc: '#ff7a1a', ok: col('--ok'), bad: col('--bad'), bg: col('--panel'), font: 'Inter, Noto Sans KR, sans-serif' }; }
+var LIGHT = { ink: '#10223a', mut: '#4b5d73', grid: '#e6edf3', line: '#d5e0ea', s1: '#257de0', s2: '#f47230', s3: '#00a383', s7: '#6a4ce2', acc: '#ff7a1a', ok: '#0a7d33', bad: '#c8371e', bg: '#ffffff', font: 'Arial, Malgun Gothic, sans-serif' };
+
+/* ---------- section view (canvas; same painter for screen and report) ---------- */
+function fieldVals(field) {
+  var M = res.M, N = res.nodal, out = new Float64Array(M.nn);
+  for (var q = 0; q < M.nn; q++) { var a = N[4 * q], b = N[4 * q + 1], c = N[4 * q + 2], d = N[4 * q + 3];
+    out[q] = field === 'SI' ? E.tresca(a, b, c, d) : field === 'th' ? c : field === 'r' ? a : field === 'z' ? b : d; }
+  return out;
+}
+var FLAB = { SI: 'Tresca SI', th: 'σ_θ', r: 'σ_r', z: 'σ_z', rz: 'τ_rz' };
+function fitView(W, H, zoom0) {
+  var M = res.M, r0 = 0, r1 = 0, z0 = Infinity, z1 = -Infinity;
+  for (var q = 0; q < M.nn; q++) { r1 = Math.max(r1, M.R[q]); z0 = Math.min(z0, M.Z[q]); z1 = Math.max(z1, M.Z[q]); }
+  if (res.g.shape === 'cyl' || res.g.shape === 'taper') r0 = Math.min.apply(null, Array.prototype.slice.call(M.R)) - 0.1 * (r1 - r0);
+  if (zoom0) { var g = res.g, L = 3 * Math.sqrt((g.Ri + g.t) * g.t); z0 = -L; z1 = Math.min(z1, L); r0 = Math.max(0, g.Ri - L * 0.6); }
+  var k = Math.min((W - 190) / (r1 - r0 || 1), (H - 120) / (z1 - z0 || 1));
+  return { k: k, cr: (r0 + r1) / 2, cz: (z0 + z1) / 2, ox: -40, oy: 30 };
+}
+function paintSection(ctx, W, H, V, C, o) {
+  var M = res.M, g = res.g, X = function (r) { return W / 2 + (V.ox || 0) + (r - V.cr) * V.k; }, Y = function (z) { return H / 2 + (V.oy || 0) - (z - V.cz) * V.k; };
+  ctx.clearRect(0, 0, W, H); if (o.bg) { ctx.fillStyle = o.bg; ctx.fillRect(0, 0, W, H); }
+  var vals = o.field !== 'none' ? fieldVals(o.field) : null, lo = Infinity, hi = -Infinity;
+  if (vals) for (var q = 0; q < M.nn; q++) { lo = Math.min(lo, vals[q]); hi = Math.max(hi, vals[q]); }
+  var n = 4, XI = E.XI, ETA = E.ETA;
+  M.el.forEach(function (e) {
+    var bx = Infinity, Bx = -Infinity, by = Infinity, By = -Infinity;
+    e.n.forEach(function (q) { var x = X(M.R[q]), y = Y(M.Z[q]); bx = Math.min(bx, x); Bx = Math.max(Bx, x); by = Math.min(by, y); By = Math.max(By, y); });
+    if (Bx < 0 || bx > W || By < 0 || by > H) return;
+    if (!vals) { ctx.beginPath(); [0, 4, 1, 5, 2, 6, 3, 7].forEach(function (i, j) { var q = e.n[i]; ctx[j ? 'lineTo' : 'moveTo'](X(M.R[q]), Y(M.Z[q])); }); ctx.closePath(); ctx.fillStyle = o.bodyFill || '#d9dee4'; ctx.fill(); return; }
+    var sub = Math.max(bx - Bx, By - by) < 6 ? 1 : n;
+    for (var a = 0; a < sub; a++) for (var b = 0; b < sub; b++) {
+      var xs = [-1 + 2 * a / sub, -1 + 2 * (a + 1) / sub], ys = [-1 + 2 * b / sub, -1 + 2 * (b + 1) / sub], pts = [], v = 0;
+      [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (c) { var sh = E.shape(xs[c[0]], ys[c[1]]), r = 0, z = 0, vv = 0; for (var i = 0; i < 8; i++) { r += sh.N[i] * M.R[e.n[i]]; z += sh.N[i] * M.Z[e.n[i]]; vv += sh.N[i] * vals[e.n[i]]; } pts.push([X(r), Y(z)]); v += vv / 4; });
+      ctx.beginPath(); pts.forEach(function (p, j) { ctx[j ? 'lineTo' : 'moveTo'](p[0], p[1]); }); ctx.closePath(); ctx.fillStyle = cmap(v, lo, hi); ctx.fill(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.6; ctx.stroke();
+    }
+  });
+  if (o.mesh) { ctx.strokeStyle = 'rgba(16,34,58,.45)'; ctx.lineWidth = 0.6; M.el.forEach(function (e) { ctx.beginPath(); [0, 4, 1, 5, 2, 6, 3, 7].forEach(function (i, j) { var q = e.n[i]; ctx[j ? 'lineTo' : 'moveTo'](X(M.R[q]), Y(M.Z[q])); }); ctx.closePath(); ctx.stroke(); }); }
+  // outline
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.3; ctx.beginPath();
+  for (var i = 0; i < M.NI; i++) { var q0 = M.id[i][0]; ctx[i ? 'lineTo' : 'moveTo'](X(M.R[q0]), Y(M.Z[q0])); }
+  for (i = M.NI - 1; i >= 0; i--) { var q1 = M.id[i][M.NJ - 1]; ctx.lineTo(X(M.R[q1]), Y(M.Z[q1])); } ctx.closePath(); ctx.stroke();
+  // axis
+  if (g.shape === 'ell21' || g.shape === 'hemi') { ctx.setLineDash([14, 4, 2, 4]); ctx.strokeStyle = C.mut; ctx.beginPath(); ctx.moveTo(X(0), Y(g.sMin) + 10); ctx.lineTo(X(0), Y(g.b + g.t) - 14); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.font = '12px ' + C.font; ctx.textBaseline = 'middle';
+  // s ticks
+  if (o.ticks) {
+    var span = g.sMax - g.sMin, ul = cf('L'), step = niceStep(span * ul / Math.max(4, Math.min(14, (span * V.k) / 70))) / ul;
+    ctx.strokeStyle = C.mut; ctx.fillStyle = C.mut; ctx.lineWidth = 1;
+    for (var s = Math.ceil(g.sMin / step) * step; s <= g.sMax + 1e-9; s += step) {
+      var p = g.p(s), nn = g.n(s), x0 = X(p[0]), y0 = Y(p[1]), dx = -nn[0], dy = nn[1];
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + 9 * dx, y0 + 9 * dy); ctx.stroke();
+      ctx.textAlign = dx < -0.5 ? 'right' : 'center'; ctx.fillText(String(+(s * ul).toFixed(2)), x0 + 13 * dx, y0 + 13 * dy + (dx < -0.5 ? 0 : -7));
+    }
+    var p0 = g.p(0); ctx.fillStyle = C.acc; ctx.beginPath(); ctx.arc(X(p0[0]), Y(p0[1]), 5, 0, 7); ctx.fill(); ctx.fillStyle = C.ink; ctx.textAlign = 'right'; ctx.font = '600 12.5px ' + C.font; ctx.fillText('s = 0', X(p0[0]) - 9, Y(p0[1]) + 12); ctx.font = '12px ' + C.font;
+  }
+  // SCLs
+  var placed = [];
+  (o.scl || []).forEach(function (R, k) {
+    if (!R.en) return; var a = R.en.A, b = R.en.B, sel = k === o.sel, gov = o.gov === k;
+    ctx.strokeStyle = gov ? C.acc : C.s7; ctx.lineWidth = sel ? 4 : 2.6; ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle; [a, b].forEach(function (p) { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 3.2, 0, 7); ctx.fill(); });
+    var ux = b[0] - a[0], uz = b[1] - a[1], L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
+    ctx.font = '600 12.5px ' + C.font; ctx.textAlign = ux >= 0 ? 'left' : 'right'; ctx.lineWidth = 4; ctx.strokeStyle = o.bg || C.bg; var tx = X(b[0]) + 8 * ux, ty = Y(b[1]) - 8 * uz;
+    for (var tries = 0; tries < 8 && placed.some(function (q) { return Math.abs(q[0] - tx) < 90 && Math.abs(q[1] - ty) < 15; }); tries++) ty += 16;
+    placed.push([tx, ty]);
+    ctx.strokeText(R.sc.name, tx, ty); ctx.fillStyle = C.ink; ctx.fillText(R.sc.name, tx, ty); ctx.font = '12px ' + C.font;
+  });
+  // legend
+  if (vals) {
+    var lw = Math.min(220, W * 0.4), lx = W - lw - 14, ly = 14;
+    for (var t = 0; t < lw; t++) { ctx.fillStyle = cmap(lo + (hi - lo) * t / lw, lo, hi); ctx.fillRect(lx + t, ly, 1, 12); }
+    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(lx, ly, lw, 12);
+    ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.fillText(fu(lo, 'S', 1), lx, ly + 24); ctx.textAlign = 'right'; ctx.fillText(mp(hi, 1) , lx + lw, ly + 24);
+    ctx.textAlign = 'center'; ctx.fillText(FLAB[o.field] + ' (절점 평균)', lx + lw / 2, ly + 40);
+  }
+  // scale bar
+  var sb = niceStep(120 * cf('L') / V.k); ctx.strokeStyle = C.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(14, H - 16); ctx.lineTo(14 + sb / cf('L') * V.k, H - 16); ctx.stroke(); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.fillText(sb + ' ' + un('L'), 14, H - 28);
+  return { X: X, Y: Y };
+}
+function niceStep(x) { var p = Math.pow(10, Math.floor(Math.log10(x))), m = x / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p; }
+
+var VIEW = null, viewKey = '';
+function drawSec() {
+  var box = $('#figSec'), cv = $('#cv'); if (!res || !box.clientWidth) return;
+  var W = box.clientWidth, H = box.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = W * dpr; cv.height = H * dpr; var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var key = inp.shape + inp.Ri + inp.t + inp.t2 + inp.Lcyl + inp.LcF; if (!VIEW || key !== viewKey) { VIEW = fitView(W, H); viewKey = key; }
+  var C = palette(); box._map = paintSection(ctx, W, H, VIEW, C, { field: $('#cField').value, mesh: $('#cMesh').checked, ticks: $('#cTick').checked, scl: SCLR, sel: selScl, gov: govIdx(), bg: C.bg });
+}
+function toWorld(px, py) { var box = $('#figSec'), W = box.clientWidth, H = box.clientHeight; return [VIEW.cr + (px - W / 2 - (VIEW.ox || 0)) / VIEW.k, VIEW.cz - (py - H / 2 - (VIEW.oy || 0)) / VIEW.k]; }
+function segDist(px, py, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy); }
+(function () {
+  var cv = $('#cv'), st = null;
+  cv.addEventListener('pointerdown', function (ev) {
+    if (!res) return; var bb = cv.getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top, m = $('#figSec')._map, hit = -1;
+    SCLR.forEach(function (R, k) { if (R.en && segDist(px, py, [m.X(R.en.A[0]), m.Y(R.en.A[1])], [m.X(R.en.B[0]), m.Y(R.en.B[1])]) < 8) hit = k; });
+    st = { x: px, y: py, cr: VIEW.cr, cz: VIEW.cz, hit: hit, moved: false }; cv.setPointerCapture(ev.pointerId);
+    if (hit >= 0) { selScl = hit; }
+  });
+  cv.addEventListener('pointermove', function (ev) {
+    if (!res) return; var bb = cv.getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top, w = toWorld(px, py);
+    var near = E.sToNearest(res.g, w[0], w[1]);
+    $('#readout').textContent = 'r = ' + mm(w[0], 1) + ', z = ' + mm(w[1], 1) + ' · 가장 가까운 내면 s = ' + mm(near.s, 1) ;
+    if (!st) return; if (Math.hypot(px - st.x, py - st.y) > 4) st.moved = true; if (!st.moved) return;
+    if (st.hit >= 0) { var sc = inp.scl[st.hit]; sc.mode = 's'; sc.s = +near.s.toFixed(2); try { var en = E.sclEnds(res, sc); SCLR[st.hit] = { sc: sc, en: en, L: E.linearize(res, en.A, en.B, 31) }; } catch (e) {} drawSec(); }
+    else { VIEW.cr = st.cr - (px - st.x) / VIEW.k; VIEW.cz = st.cz + (py - st.y) / VIEW.k; drawSec(); }
+  });
+  cv.addEventListener('pointerup', function (ev) {
+    if (!st || !res) { st = null; return; } var bb = cv.getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top;
+    if (st.hit >= 0) { renderSclEditor(); runScl(); }
+    else if (!st.moved) { var w = toWorld(px, py), near = E.sToNearest(res.g, w[0], w[1]); var tol = Math.max(0.6 * res.g.t, 14 / VIEW.k);
+      if (near.dist <= tol) { inp.scl.push({ name: nextName(), mode: 's', s: +near.s.toFixed(2), mem: near.s < 0 ? 'Pm' : 'PL', ben: 'Q' }); selScl = inp.scl.length - 1; renderSclEditor(); runScl(); } }
+    st = null;
+  });
+  cv.addEventListener('wheel', function (ev) { if (!res) return; ev.preventDefault(); var bb = cv.getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top, w = toWorld(px, py), f = Math.exp(-ev.deltaY * 0.0015);
+    VIEW.k *= f; var w2 = toWorld(px, py); VIEW.cr += w[0] - w2[0]; VIEW.cz += w[1] - w2[1]; drawSec(); }, { passive: false });
+  new ResizeObserver(function () { drawSec(); }).observe($('#figSec'));
+})();
+$('#cFit').addEventListener('click', function () { var b = $('#figSec'); VIEW = fitView(b.clientWidth, b.clientHeight); drawSec(); });
+$('#cZoom').addEventListener('click', function () { var b = $('#figSec'); VIEW = fitView(b.clientWidth, b.clientHeight, true); drawSec(); });
+['#cField', '#cMesh', '#cTick'].forEach(function (s) { $(s).addEventListener('change', drawSec); });
+
+/* ---------- line charts (shared by screen + report) ---------- */
+function nice(lo, hi, n) {
+  var span = hi - lo || Math.abs(hi) || 1, step = Math.pow(10, Math.floor(Math.log10(span / n))), err = span / n / step;
+  step *= err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1;
+  var a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
+  for (var v = a; v <= b + step * 1e-6; v += step) t.push(Math.abs(v) < step * 1e-9 ? 0 : +v.toPrecision(12));
+  return t;
+}
+function tk(v) { var a = Math.abs(v); return a >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : +v.toPrecision(4) ; }
+function lineChart(o) {
+  var C = o.C, W = o.W, H = o.H, small = W < 520, L = small ? 46 : 58, R = 16, T = 14, B = small ? 36 : 44, xs = [], ys = [], fx = o.xd ? cf(o.xd) : 1, fy = o.yd ? cf(o.yd) : 1;
+  o.series.forEach(function (s) { s.x.forEach(function (v, i) { xs.push(v * fx); ys.push(s.y[i] * fy); }); }); (o.hl || []).forEach(function (h) { ys.push(h.y * fy); }); if (o.zero) ys.push(0);
+  var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), yt = nice(Math.min.apply(null, ys), Math.max.apply(null, ys), small ? 4 : 6), xt = nice(x0, x1, small ? 4 : 8);
+  var y0 = yt[0], y1 = yt[yt.length - 1];
+  var sxd = function (v) { return L + (v - x0) / (x1 - x0 || 1) * (W - L - R); }, syd = function (v) { return H - B - (v - y0) / (y1 - y0 || 1) * (H - T - B); };
+  var sx = function (v) { return sxd(v * fx); }, sy = function (v) { return syd(v * fy); }; // sx, sy take SI values
+  var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" font-family="' + C.font + '" font-size="12">';
+  if (o.bg) s += '<rect width="' + W + '" height="' + H + '" fill="' + o.bg + '"/>';
+  yt.forEach(function (v) { var yy = syd(v); s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + C.grid + '"/><text x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="' + C.mut + '">' + tk(v) + '</text>'; });
+  xt.forEach(function (v) { if (v < x0 - 1e-9 || v > x1 + 1e-9) return; var xx = sxd(v); s += '<line x1="' + xx + '" x2="' + xx + '" y1="' + (H - B) + '" y2="' + (H - B + 4) + '" stroke="' + C.mut + '"/><text x="' + xx + '" y="' + (H - B + 17) + '" text-anchor="middle" fill="' + C.mut + '">' + tk(v) + '</text>'; });
+  s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="' + C.mut + '"/>';
+  if (y0 < 0 && y1 > 0) s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + syd(0) + '" y2="' + syd(0) + '" stroke="' + C.mut + '" stroke-dasharray="2 3"/>';
+  (o.vl || []).forEach(function (v) { var xx = sx(v.x); s += '<line x1="' + xx + '" x2="' + xx + '" y1="' + T + '" y2="' + (H - B) + '" stroke="' + (v.color || C.mut) + '" stroke-dasharray="3 3"/>' + (v.label ? '<text x="' + (xx + 4) + '" y="' + (T + 12 + 14 * (v.row || 0)) + '" fill="' + C.ink + '" paint-order="stroke" stroke="' + (o.bg || C.bg) + '" stroke-width="4">' + esc(v.label) + '</text>' : ''); });
+  (o.hl || []).forEach(function (h) { var yy = sy(h.y); s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + (h.color || C.bad) + '" stroke-width="1.5" stroke-dasharray="6 4"/><text x="' + (W - R - 4) + '" y="' + (yy - 5) + '" text-anchor="end" fill="' + C.ink + '">' + esc(h.label) + '</text>'; });
+  o.series.forEach(function (sr) {
+    var d = sr.x.map(function (v, i) { return (i ? 'L' : 'M') + sx(v).toFixed(2) + ' ' + sy(sr.y[i]).toFixed(2); }).join('');
+    if (!sr.pts) s += '<path d="' + d + '" fill="none" stroke="' + sr.color + '" stroke-width="' + (sr.w || 2) + '"' + (sr.dash ? ' stroke-dasharray="' + sr.dash + '"' : '') + ' stroke-linejoin="round"/>';
+    else sr.x.forEach(function (v, i) { s += '<circle cx="' + sx(v) + '" cy="' + sy(sr.y[i]) + '" r="5" fill="' + sr.color + '" stroke="' + (o.bg || C.bg) + '" stroke-width="2"/>' + (sr.lab ? '<text x="' + (sx(v) + 8) + '" y="' + (sy(sr.y[i]) - 7) + '" fill="' + C.ink + '" font-weight="600" paint-order="stroke" stroke="' + (o.bg || C.bg) + '" stroke-width="4">' + esc(sr.lab[i]) + '</text>' : ''); });
+  });
+  s += '<text x="' + ((L + W - R) / 2) + '" y="' + (H - 4) + '" text-anchor="middle" fill="' + C.ink + '">' + esc(o.xl) + '</text>';
+  s += '<text transform="translate(13 ' + ((T + H - B) / 2) + ') rotate(-90)" text-anchor="middle" fill="' + C.ink + '">' + esc(o.yl) + '</text></svg>';
+  return { svg: s, sx: sx, sy: sy, L: L };
+}
+function mount(id, build) {
+  var el = document.getElementById(id); if (!el) return;
+  if (!el._tip) { var t = document.createElement('div'); t.className = 'tip'; el.appendChild(t); el._tip = t; }
+  var draw = function () { var W = el.clientWidth, H = el.clientHeight; if (!W || !H || !res) return; var r = build(W, H, palette()); if (!r) return; if (r.h && Math.abs(el.clientHeight - r.h) > 1) el.style.height = r.h + 'px'; var old = el.querySelector('svg'); if (old) old.remove(); el.insertAdjacentHTML('afterbegin', r.svg); el._r = r; };
+  if (!el._ro) {
+    el._ro = new ResizeObserver(function () { draw(); }); el._ro.observe(el);
+    el.addEventListener('mousemove', function (ev) { var r = el._r; if (!r || !r.hover) return; var bb = el.getBoundingClientRect(), mx = ev.clientX - bb.left, my = ev.clientY - bb.top, txt = r.hover(mx, my); if (!txt) { el._tip.style.display = 'none'; return; } el._tip.innerHTML = txt; el._tip.style.display = 'block'; el._tip.style.left = Math.min(mx + 12, bb.width - el._tip.offsetWidth - 4) + 'px'; el._tip.style.top = (r.tipY ? Math.max(4, Math.min(my + 14, bb.height - el._tip.offsetHeight - 4)) : 8) + 'px'; });
+    el.addEventListener('mouseleave', function () { el._tip.style.display = 'none'; });
+  }
+  el._draw = draw; draw();
+}
+function hoverX(r, xs, fn) { return function (mx) { if (mx < r.L) return null; var best = 0, bd = 1e9; xs.forEach(function (x, i) { var d = Math.abs(r.sx(x) - mx); if (d < bd) { bd = d; best = i; } }); return fn(best); }; }
+var TTC = [['m', 'σ_m (경선)', 's1'], ['h', 'σ_θ (원주)', 's2'], ['n', 'σ_n (두께)', 's3']];
+function chTT(W, H, C, bg, k) {
+  var R = SCLR[k]; if (!R || !R.L) return null; var L = R.L, ser = [];
+  TTC.forEach(function (c) {
+    ser.push({ x: L.xs, y: L.comp[c[0]], color: C[c[2]], w: 2 });
+    var mi = L.mem[c[0]], b = L.ben[c[0]];
+    ser.push({ x: [0, L.T], y: [mi + b, mi - b], color: C[c[2]], dash: '6 4', w: 2 });
+  });
+  var o = lineChart({ W: W, H: H, C: C, bg: bg, series: ser, xd: 'L', yd: 'S', xl: '내면에서 거리 x [' + un('L') + '] (SCL 길이 ' + mm(L.T, 2) + ')', yl: '응력 [' + un('S') + ']', zero: 1 });
+  o.hover = hoverX(o, L.xs, function (i) { return 'x = ' + mm(L.xs[i], 2) + '<br>σ_m = ' + mp(L.comp.m[i]) + '<br>σ_θ = ' + mp(L.comp.h[i]) + '<br>σ_n = ' + mp(L.comp.n[i]); });
+  return o;
+}
+function chScan(W, H, C, bg) {
+  if (!scan) return null; var p = scan.pts, xs = p.map(function (q) { return q.s; });
+  var o = lineChart({ W: W, H: H, C: C, bg: bg, series: [{ x: xs, y: p.map(function (q) { return q.SI_m; }), color: C.s1 }, { x: xs, y: p.map(function (q) { return q.SI_mb; }), color: C.s2 }, { x: xs, y: p.map(function (q) { return q.SI_tot; }), color: C.s3, dash: '4 3' }, { x: [scan.sMax], y: [scan.SImax], color: C.acc, pts: 1, lab: ['최대 ' + mp(scan.SImax, 1) + ' @ s = ' + mm(scan.sMax, 1) ] }],
+    xd: 'L', yd: 'S', xl: '내면 거리 s [' + un('L') + ']', yl: 'stress intensity [' + un('S') + ']', vl: [{ x: 0, label: 's = 0' }], hl: [{ y: 3 * inp.Sm, label: '3S_m = ' + mp(3 * inp.Sm, 0) , color: C.mut }], zero: 1 });
+  o.hover = hoverX(o, xs, function (i) { return 's = ' + mm(xs[i], 1) + '<br>SI_m = ' + mp(p[i].SI_m) + '<br>SI_m+b = ' + mp(p[i].SI_mb) + '<br>SI_total = ' + mp(p[i].SI_tot); });
+  return o;
+}
+
+function sclVL(C) { var v = []; SCLR.forEach(function (R, k) { if (R.en && R.en.s != null) v.push({ x: R.en.s, label: R.sc.name.split(' ')[0], row: k % 2, color: C.mut }); }); return v; }
+function chDisp(W, H, C, bg) {
+  if (!SURF) return null; var xs = SURF.map(function (p) { return p.s; }), g = function (k) { return SURF.map(function (p) { return p.i[k]; }); };
+  var o = lineChart({ W: W, H: H, C: C, bg: bg, series: [{ x: xs, y: g('ur'), color: C.s1 }, { x: xs, y: g('uz'), color: C.s2 }, { x: xs, y: g('un'), color: C.s3, dash: '6 4' }], xd: 'L', yd: 'L', xl: '내면 거리 s [' + un('L') + ']', yl: '변위 [' + un('L') + ']', vl: sclVL(C), zero: 1 });
+  o.hover = hoverX(o, xs, function (i) { var q = SURF[i].i; return 's = ' + mm(xs[i], 1) + '<br>u_r = ' + mm(q.ur, 5) + '<br>u_z = ' + mm(q.uz, 5) + '<br>u_n = ' + mm(q.un, 5) ; });
+  return o;
+}
+var SFC = [['sm', 'σ_m (경선)', 's1'], ['sh', 'σ_θ (원주)', 's2'], ['sn', 'σ_n (법선)', 's3'], ['SI', 'Tresca SI', 's7']];
+function chSurf(W, H, C, bg, side) {
+  if (!SURF) return null; var xs = SURF.map(function (p) { return p.s; });
+  var o = lineChart({ W: W, H: H, C: C, bg: bg, series: SFC.map(function (c) { return { x: xs, y: SURF.map(function (p) { return p[side][c[0]]; }), color: C[c[2]], w: c[0] === 'sn' ? 1.5 : 2 }; }), xd: 'L', yd: 'S', xl: (side === 'i' ? '내면' : '외면') + ' — 내면 거리 s [' + un('L') + ']', yl: '응력 [' + un('S') + ']', vl: sclVL(C), zero: 1 });
+  o.hover = hoverX(o, xs, function (i) { var q = SURF[i][side]; return 's = ' + mm(xs[i], 1) + ' (' + (side === 'i' ? '내면' : '외면') + ')<br>' + SFC.map(function (c) { return c[1] + ' = ' + mp(q[c[0]]); }).join('<br>'); });
+  return o;
+}
+function utilRows() { var gr = govRow(), out = []; SCLR.forEach(function (R) { (R.A || []).forEach(function (a) { out.push({ lab: R.sc.name + ' · ' + a.label, u: a.val / a.lim, a: a, gov: !!gr && gr.a === a }); }); }); return out; }
+function chUtil(W, H, C, bg) { // horizontal bars, one per check; H is set by row count
+  var rows = utilRows(); if (!rows.length) return null;
+  var small = W < 560, lw = small ? Math.min(170, W * 0.45) : Math.min(300, W * 0.42), R = 70, T = 6, rh = 28, B = 34; H = T + rows.length * rh + B;
+  var x1 = Math.max(1.1, Math.ceil(Math.max.apply(null, rows.map(function (r) { return r.u; })) * 10 + 0.5) / 10), sx = function (v) { return lw + v / x1 * (W - lw - R); };
+  var s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" font-family="' + C.font + '" font-size="12">' + (bg ? '<rect width="' + W + '" height="' + H + '" fill="' + bg + '"/>' : '');
+  var tw = function (t) { var w = 0; for (var i = 0; i < t.length; i++) w += t.charCodeAt(i) > 0x2e80 ? 12 : 6.8; return w; }; // ponytail: width estimate (12 px CJK / 6.8 px Latin at 12 px font), measureText if labels ever clip
+  for (var v = 0; v <= x1 + 1e-9; v += small ? 0.5 : 0.25) { var xx = sx(v); s += '<line x1="' + xx + '" x2="' + xx + '" y1="' + T + '" y2="' + (H - B) + '" stroke="' + C.grid + '"/><text x="' + xx + '" y="' + (H - B + 16) + '" text-anchor="middle" fill="' + C.mut + '">' + Math.round(v * 100) + ' %</text>'; }
+  rows.forEach(function (r, i) {
+    var y = T + i * rh + 7, h = rh - 14, x0 = sx(0), xe = Math.max(x0 + 1, sx(Math.min(r.u, x1))), rr = Math.min(4, (xe - x0) / 2), fill = !r.a.ok ? C.bad : r.gov ? C.acc : C.s1;
+    var lab = r.lab; while (lab.length > 2 && tw(lab) > lw - 12) lab = lab.slice(0, -2) + '…';
+    s += '<text x="' + (lw - 8) + '" y="' + (y + h - 2) + '" text-anchor="end" fill="' + C.ink + '"' + (r.gov ? ' font-weight="600"' : '') + '>' + esc(lab) + '</text>';
+    s += '<path d="M' + x0 + ' ' + y + 'H' + (xe - rr) + 'Q' + xe + ' ' + y + ' ' + xe + ' ' + (y + rr) + 'V' + (y + h - rr) + 'Q' + xe + ' ' + (y + h) + ' ' + (xe - rr) + ' ' + (y + h) + 'H' + x0 + 'Z" fill="' + fill + '"/>';
+    s += '<text x="' + (xe + 6) + '" y="' + (y + h - 2) + '" fill="' + C.ink + '">' + f2(r.u * 100, 1) + ' %' + (r.a.ok ? '' : ' ✕') + '</text>';
+  });
+  var x100 = sx(1); s += '<line x1="' + x100 + '" x2="' + x100 + '" y1="' + T + '" y2="' + (H - B) + '" stroke="' + C.ink + '" stroke-width="1.5" stroke-dasharray="5 3"/>';
+  s += '<text x="' + ((lw + W - R) / 2) + '" y="' + (H - 3) + '" text-anchor="middle" fill="' + C.ink + '">이용률 = 계산값 ÷ 허용값 (100 % = 허용값)</text></svg>';
+  return { svg: s, h: H, tipY: 1, hover: function (mx, my) { var i = Math.floor((my - T) / rh); if (i < 0 || i >= rows.length) return null; var r = rows[i]; return esc(r.lab) + '<br>' + fu(r.a.val, 'S', 2) + ' / ' + mp(r.a.lim, 1) + ' = ' + f2(r.u * 100, 1) + ' %<br>여유율 ' + pc(r.a.margin) + (r.a.ok ? ' ✓ 만족' : ' ✕ 불만족'); } };
+}
+
+/* ---------- deformed shape (canvas; same painter for screen and report) ---------- */
+function autoSF() { var M = res.M, um = 0, r0 = Infinity, r1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (var q = 0; q < M.nn; q++) { um = Math.max(um, Math.hypot(res.u[2 * q], res.u[2 * q + 1])); r0 = Math.min(r0, M.R[q]); r1 = Math.max(r1, M.R[q]); z0 = Math.min(z0, M.Z[q]); z1 = Math.max(z1, M.Z[q]); } return um > 0 ? Math.min(3000, niceStep(0.06 * Math.max(r1 - r0, z1 - z0) / um)) : 0; }
+function curSF() { return DEFSF == null ? autoSF() : DEFSF; }
+function paintDef(ctx, W, H, C, sf, bg) {
+  var M = res.M, u = res.u, um = 0, r0 = Infinity, r1 = -Infinity, z0 = Infinity, z1 = -Infinity, q, ORD = [0, 4, 1, 5, 2, 6, 3, 7];
+  var dr = function (q) { return M.R[q] + sf * u[2 * q]; }, dz = function (q) { return M.Z[q] + sf * u[2 * q + 1]; }, ur = function (q) { return M.R[q]; }, uz = function (q) { return M.Z[q]; };
+  for (q = 0; q < M.nn; q++) { um = Math.max(um, Math.hypot(u[2 * q], u[2 * q + 1])); r0 = Math.min(r0, M.R[q], dr(q)); r1 = Math.max(r1, M.R[q], dr(q)); z0 = Math.min(z0, M.Z[q], dz(q)); z1 = Math.max(z1, M.Z[q], dz(q)); }
+  var pad = 30, k = Math.min((W - 2 * pad) / (r1 - r0 || 1), (H - 2 * pad - 24) / (z1 - z0 || 1)), cx = (W - (r1 - r0) * k) / 2, cy = (H - 24 + (z1 - z0) * k) / 2;
+  var X = function (r) { return cx + (r - r0) * k; }, Y = function (z) { return cy - (z - z0) * k; };
+  ctx.clearRect(0, 0, W, H); if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H); }
+  function outline(fr, fz) { var p = [], i, j; for (i = 0; i < M.NI; i++) p.push(M.id[i][0]); for (j = 1; j < M.NJ; j++) if (M.id[M.NI - 1][j] >= 0) p.push(M.id[M.NI - 1][j]); for (i = M.NI - 2; i >= 0; i--) p.push(M.id[i][M.NJ - 1]); for (j = M.NJ - 2; j > 0; j--) if (M.id[0][j] >= 0) p.push(M.id[0][j]); ctx.beginPath(); p.forEach(function (q, n) { ctx[n ? 'lineTo' : 'moveTo'](X(fr(q)), Y(fz(q))); }); ctx.closePath(); }
+  M.el.forEach(function (e) { var a = 0; ctx.beginPath(); ORD.forEach(function (i, j) { var q = e.n[i]; a += Math.hypot(u[2 * q], u[2 * q + 1]) / 8; ctx[j ? 'lineTo' : 'moveTo'](X(dr(q)), Y(dz(q))); }); ctx.closePath(); ctx.fillStyle = cmap(a, 0, um); ctx.fill(); ctx.strokeStyle = 'rgba(16,34,58,.35)'; ctx.lineWidth = 0.5; ctx.stroke(); });
+  outline(dr, dz); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.stroke();
+  outline(ur, uz); ctx.strokeStyle = C.mut; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]); ctx.stroke();
+  if (r0 < 1e-6 * (r1 || 1) + 1e-9) { ctx.beginPath(); ctx.moveTo(X(0), Y(z0) + 10); ctx.lineTo(X(0), Y(z1) - 10); ctx.setLineDash([10, 3, 2, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = C.mut; ctx.font = '12px ' + C.font; ctx.fillText('축 r = 0', X(0) + 5, Y(z1) - 2); }
+  ctx.setLineDash([]); ctx.fillStyle = C.ink; ctx.font = '13px ' + C.font; ctx.fillText('변형 배율 ×' + sf + ' · 최대 |u| = ' + mm(um, 4) + ' · 회색 점선 = 변형 전, 실선 = 변형 후', 10, H - 10);
+  return { X: X, Y: Y, dr: dr, dz: dz, um: um };
+}
+function drawDef() {
+  var box = $('#figDef'), cv = $('#cvDef'); if (!res || !box.clientWidth || $('section[data-p="def"]').hidden) return;
+  var W = box.clientWidth, H = box.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1), sf = curSF();
+  cv.width = W * dpr; cv.height = H * dpr; var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  var C = palette(); cv._m = paintDef(ctx, W, H, C, sf, C.bg);
+  $('#dScale').value = sf; $('#dScaleV').textContent = '×' + sf + (DEFSF == null ? ' (자동)' : '');
+  $('#defLeg').innerHTML = '<span>색 = 요소 평균 변위 크기 |u|: 0 ' + un('L') + ' (연한 파랑) → ' + mm(cv._m.um, 4) + ' (진한 파랑)</span>';
+}
+function defLead() {
+  if (!SURF) return ''; var g = res.g, f = SURF[0], e = SURF[SURF.length - 1], um = 0, at = null; SURF.forEach(function (p) { ['i', 'o'].forEach(function (k) { if (p[k].umag > um) { um = p[k].umag; at = p; } }); });
+  return '최대 변위 |u| = ' + mm(um, 4) + ' (s = ' + mm(at.s, 1) + '). 내면 u_r: s = ' + mm(f.s, 0) + '에서 ' + mm(f.i.ur, 4)  + (g.shape === 'cyl' ? '' : ', 끝(s = ' + mm(e.s, 1) + ')에서 u_r ' + fu(e.i.ur, 'L', 4) + ' / u_z ' + mm(e.i.uz, 4) ) + '. 마우스를 올리면 가까운 절점의 변위가 나옵니다.';
+}
+function tracLead() { if (!SURF) return ''; var a = 0, b = 0; SURF.forEach(function (p) { a = Math.max(a, Math.abs(p.i.sn + inp.P)); b = Math.max(b, Math.abs(p.o.sn)); });
+  return '경계조건 검산(현재 메쉬 n_t = ' + inp.nt + '): 내면 max|σ_n + P| = ' + mp(a, 3) + ' (P의 ' + f2(a / inp.P * 100, 1) + ' %), 외면 max|σ_n| = ' + mp(b, 3) + '. 절점 평균 회복 오차라 n_t를 늘리면 줄어듭니다(설계 판정은 SCL 선형화로 함).' + (inp.shape === 'taper' ? ' 테이퍼 외면 꺾인 점(s = 0, 끝)은 양쪽 평균이라 값의 의미가 약합니다.' : ''); }
+(function () {
+  var cv = $('#cvDef');
+  cv.addEventListener('pointermove', function (ev) { var m = cv._m; if (!m || !res) return; var bb = cv.getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top, M = res.M, best = -1, bd = 400; for (var q = 0; q < M.nn; q++) { var d = Math.pow(m.X(m.dr(q)) - px, 2) + Math.pow(m.Y(m.dz(q)) - py, 2); if (d < bd) { bd = d; best = q; } } $('#defRead').textContent = best < 0 ? '' : '절점 (r, z) = (' + fu(M.R[best], 'L', 1) + ', ' + fu(M.Z[best], 'L', 1) + ') ' + un('L') + ' · u_r = ' + mm(res.u[2 * best], 5) + ' · u_z = ' + mm(res.u[2 * best + 1], 5) ; });
+  cv.addEventListener('pointerleave', function () { $('#defRead').textContent = ''; });
+  new ResizeObserver(function () { drawDef(); }).observe($('#figDef'));
+  $('#dScale').addEventListener('input', function () { DEFSF = +this.value; drawDef(); });
+  $('#dAuto').addEventListener('click', function () { DEFSF = null; drawDef(); });
+  $('#sfSide').addEventListener('change', function () { var el = $('#figSurf'); if (el._draw) el._draw(); });
+})();
+
+/* ---------- render ---------- */
+function govIdx() { var best = -1, mg = Infinity; SCLR.forEach(function (R, k) { (R.A || []).forEach(function (a) { if (a.margin < mg) { mg = a.margin; best = k; } }); }); return best; }
+function govRow() { var b = null; SCLR.forEach(function (R, k) { (R.A || []).forEach(function (a) { if (!b || a.margin < b.a.margin) b = { a: a, k: k }; }); }); return b; }
+function render() {
+  var g = res.g, gr = govRow(), allok = SCLR.every(function (R) { return R.A && R.A.every(function (a) { return a.ok; }); });
+  $('#headline').textContent = gr ? (allok ? '모든 기준 만족' : '불만족 항목 있음') + ' — 최소 여유 ' + pc(gr.a.margin) + ' (' + SCLR[gr.k].sc.name + ', ' + gr.a.label + ')' : 'SCL을 추가하세요';
+  $('#subline').textContent = SHAPES.filter(function (s) { return s[0] === inp.shape; })[0][1] + ' · R_i ' + mm(inp.Ri, 0) + ', t ' + mm(inp.t, 0) + (inp.shape === 'taper' ? '→' + mm(inp.t2, 0) : '') + ', P ' + pr(inp.P, 1) + ', S_m ' + mp(inp.Sm, 0) + ' · ' + (inp.integ === 'reduced' ? 'CAX8R' : 'CAX8') + ' ' + res.M.el.length + '개 요소';
+  var maxSI = Math.max.apply(null, SCLR.map(function (R) { return R.L ? R.L.SI_mb : 0; }).concat([0]));
+  $('#kpis').innerHTML = [[gr ? pc(gr.a.margin) : '—', '최소 여유율'], [mp(maxSI, 1), '최대 SI (m+b)'], [scan && inp.shape !== 'cyl' ? mm(scan.sMax) : '—', 'hot spot s'], [res.nd + ' dof · ' + res.time + ' ms', '해석']].map(function (k) { return '<div class="kpi"><b>' + k[0] + '</b><span>' + k[1] + '</span></div>'; }).join('');
+  drawSec();
+  renderTablesOnly();
+  $('#meshBox').innerHTML = meshHTML();
+  $('#convBox').innerHTML = conv ? convHTML() : '<button class="btn" id="bConv">수렴성 계산</button><p class="note">약 1초 걸립니다. 검증 탭·보고서에서는 자동으로 계산합니다.</p>';
+  var bc = $('#bConv'); if (bc) bc.addEventListener('click', function () { convergence(); render(); });
+  $('#sclSel').innerHTML = SCLR.map(function (R, k) { return '<option value="' + k + '"' + (k === selScl ? ' selected' : '') + '>' + esc(R.sc.name) + '</option>'; }).join('');
+  renderScl();
+  $('#scanTitle').textContent = 's에 따른 선형화 stress intensity — 최대 ' + mp(scan.SImax, 1) + ' @ s = ' + mm(scan.sMax);
+  $('#scanLead').textContent = 's = ' + fu(inp.scan0, 'L', 0) + ' ~ ' + mm(inp.scan1, 0) + ' 구간에 SCL ' + (inp.scanN + 1) + '개를 만들고 선형화한 뒤, 최대점 주변을 황금분할 탐색으로 다듬었습니다. "hot spot 자동" SCL이 이 위치를 씁니다.';
+  $('#scanLeg').innerHTML = '<span><i style="background:var(--s1)"></i>SI 막 (P_m 또는 P_L)</span><span><i style="background:var(--s2)"></i>SI 막+굽힘 (최대 내·외면)</span><span><i style="background:repeating-linear-gradient(90deg,var(--s3) 0 4px,transparent 4px 7px)"></i>SI 전체 (총응력)</span>';
+  $('#defLead').textContent = defLead(); $('#sfRes').textContent = tracLead();
+  $('#dispLeg').innerHTML = '<span><i style="background:var(--s1)"></i>u_r</span><span><i style="background:var(--s2)"></i>u_z</span><span><i style="background:repeating-linear-gradient(90deg,var(--s3) 0 6px,transparent 6px 10px)"></i>u_n (법선)</span>';
+  $('#sfLeg').innerHTML = SFC.map(function (c) { return '<span><i style="background:var(--' + c[2] + ')"></i>' + c[1] + '</span>'; }).join('');
+  ['figTT', 'figScan', 'figUtil', 'figDisp', 'figSurf'].forEach(function (id) { var el = document.getElementById(id); if (el && el._draw) el._draw(); });
+  drawDef();
+  renderCalc(); renderVer(); renderRep();
+  if (window._s3) window._s3.update();
+}
+function renderTablesOnly() {
+  var g = res.g, gk = govIdx();
+  $('#sumLead').textContent = 'SCL ' + SCLR.length + '개. 위치 s는 기준점(' + (g.shape === 'taper' ? '테이퍼 시작점' : g.shape === 'cyl' ? '원통 시작 단면' : '원통–헤드 접합선') + ')에서 내면을 따라 잰 거리입니다. 주황 = 최소 여유 SCL.';
+  $('#sumTable').innerHTML = '<tr><th>SCL</th><th class="r">s [' + un('L') + ']</th><th class="r">내면 (r, z) [' + un('L') + ']</th><th class="r">외면 (r, z) [' + un('L') + ']</th><th>분류</th><th class="r">SI 막 [' + un('S') + ']</th><th class="r">SI 막+굽힘 [' + un('S') + ']</th><th class="r">SI 전체 [' + un('S') + ']</th><th>판정</th></tr>' +
+    SCLR.map(function (R, k) { if (R.err) return '<tr><td>' + esc(R.sc.name) + '</td><td colspan="8" class="fail">' + esc(R.err) + '</td></tr>';
+      var ok = R.A.every(function (a) { return a.ok; });
+      return '<tr' + (k === gk ? ' class="gov"' : '') + '><td>' + esc(R.sc.name) + '</td><td class="r">' + (R.en.s == null ? '—' : fu(R.en.s, 'L', 1)) + '</td><td class="r">(' + fu(R.en.A[0], 'L', 1) + ', ' + fu(R.en.A[1], 'L', 1) + ')</td><td class="r">(' + fu(R.en.B[0], 'L', 1) + ', ' + fu(R.en.B[1], 'L', 1) + ')</td><td>' + R.sc.mem + ' / ' + R.sc.ben + '</td><td class="r">' + fu(R.L.SI_m, 'S', 2) + '</td><td class="r">' + fu(R.L.SI_mb, 'S', 2) + '</td><td class="r">' + fu(R.L.SI_tot, 'S', 2) + '</td><td class="' + (ok ? 'pass' : 'fail') + '">' + (ok ? '✓ 만족' : '✕ 불만족') + '</td></tr>'; }).join('');
+  $('#asmTable').innerHTML = asmRows().head + asmRows().rows.map(function (r) { return '<tr' + (r.gov ? ' class="gov"' : '') + '>' + r.cells.map(function (c, i) { return '<td' + (i >= 2 && i <= 4 ? ' class="r"' : i === 5 ? ' class="' + (r.ok ? 'pass' : 'fail') + '"' : '') + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('');
+  var gr = govRow(); $('#asmLead').textContent = '여유율 = 허용값/계산값 − 1. 압력 0 ↔ P 단일 사이클이므로 P+Q 범위 = m+b stress intensity. ' + (gr ? '가장 작은 여유: ' + SCLR[gr.k].sc.name + ' — ' + gr.a.label + ' (' + pc(gr.a.margin) + ').' : '');
+  $('#clsTable').innerHTML = '<tr><th>SCL</th><th>막응력</th><th>굽힘응력</th><th>근거</th></tr>' + SCLR.map(function (R) { return '<tr><td>' + esc(R.sc.name) + '</td><td>' + R.sc.mem + '</td><td>' + R.sc.ben + '</td><td>' + esc(R.sc.basis || defaultBasis(R.sc)) + '</td></tr>'; }).join('');
+}
+function asmRows() {
+  var gr = govRow(), rows = [];
+  SCLR.forEach(function (R, k) { (R.A || []).forEach(function (a) { rows.push({ gov: gr && gr.a === a, ok: a.ok, cells: [esc(R.sc.name), a.label, mp(a.val, 2) , mp(a.lim, 1) , pc(a.margin), a.ok ? '✓ 합격' : '✕ 불합격'], plain: [R.sc.name, a.label, mp(a.val, 2) , mp(a.lim, 1) , pc(a.margin), a.ok ? '합격' : '불합격'] }); }); });
+  return { head: '<tr><th>SCL</th><th>조건</th><th class="r">계산값</th><th class="r">허용값</th><th class="r">여유율</th><th>판정</th></tr>', rows: rows };
+}
+function meshHTML() {
+  var g = res.g, M = res.M, h0 = (g.shape === 'taper' ? g.t1 : g.t) / M.nt;
+  var rows = [['요소', (inp.integ === 'reduced' ? 'CAX8R 대응 (2×2 감차적분)' : 'CAX8 대응 (3×3 완전적분)') + ', 8절점 serendipity, 등매개'], ['요소 / 절점 / 자유도', M.el.length + ' / ' + M.nn + ' / ' + res.nd], ['두께 방향 n_t, 불연속부 요소 크기 h₀', M.nt + '개, ' + mm(h0, 2)], ['대역폭 (반)', res.hb + ' dof'], ['풀이', '대칭 대역 Cholesky (자체 구현), ' + res.time + ' ms'],
+    ['원통 길이', g.shape === 'cyl' ? mm(g.Lc) + ' (공통 검증 모델 지정값)' : mm(g.Lc) + ' ≥ 5√(R·t) = ' + mm(g.Lreq) + ' (R = R_i + t/2, ' + (g.Lc >= g.Lreq ? '만족' : '부족') + ')' + (g.shape === 'taper' ? '; 두꺼운 쪽 ' + mm(g.L2) + ' ≥ ' + mm(g.L2req) : '')],
+    ['stress recovery', 'SCL 값: 점이 속한 요소를 역사상(Newton)으로 찾아 요소 안에서 직접 σ = D·B·u 계산 (절점 평균 안 함). 컨투어: 요소별 절점에서 직접 계산 후 절점 평균.'],
+    ['εθ', 'ε_θ = u_r / r (축 위 r = 0에서는 ∂u_r/∂r)'], ['하중', '내면 압력 = surface traction의 일관 절점력 ∫N·p·n·r dΓ (3점 Gauss)']];
+  return '<table>' + rows.map(function (r) { return '<tr><th>' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') + '</table><h3>경계조건과 근거</h3><ul>' + res.bcText.map(function (t) { return '<li>' + esc(uTxt(t)) + '</li>'; }).join('') + '</ul><p class="note">' + bcReason() + '</p>';
+}
+function bcReason() {
+  var g = res.g;
+  if (g.shape === 'cyl') return inp.endBC === 'closedEnd' ? '한쪽 끝 u_z = 0(강체이동 구속), 다른 끝에 닫힌 끝의 압력 합력을 등분포 인장으로 준다 → σ_z = P·R_i²/(R_o²−R_i²).' : '양 끝 u_z = 0이면 ε_z = 0인 평면변형 상태 → σ_z = ν(σ_r+σ_θ) (Lamé 평면변형 해).';
+  if (g.shape === 'taper') return '얇은 쪽 끝은 원통을 충분히 길게 둔 대칭면(u_z = 0). 두꺼운 쪽 끝은 닫힌 끝의 압력 합력 P·πR_i²을 단면에 균일하게 나눈 closed-end 축하중 q. 끝단 효과는 5√(R·t) 이상 떨어져 SCL에 영향 없음.';
+  return '원통 끝은 용기 중앙 대칭면(u_z = 0). 헤드 정점은 회전축 위이므로 u_r = 0(축대칭 연속 조건). 원통 길이 ≥ 5√(R·t)로 불연속부 굽힘이 대칭면에 닿기 전에 감쇠(감쇠 길이 ≈ 2.5√(R·t)).';
+}
+function convHTML() {
+  var h = '<div class="scroll"><table><tr><th>SCL</th>' + conv.map(function (c) { return '<th class="r">n_t = ' + c.nt + '<br>(' + c.ne + '요소)</th>'; }).join('') + '<th class="r">마지막 두 단계 차이</th><th>판정</th></tr>';
+  var allok = true;
+  SCLR.forEach(function (R, k) { ['m', 'mb'].forEach(function (key) {
+    var v = conv.map(function (c) { return c.v[k] ? c.v[k][key] : NaN; }), d = Math.abs(v[2] / v[1] - 1), ok = d <= 0.02; allok = allok && ok;
+    h += '<tr><td>' + esc(R.sc.name) + ' · SI ' + (key === 'm' ? '막' : '막+굽힘') + '</td>' + v.map(function (x) { return '<td class="r">' + mp(x, 2) + '</td>'; }).join('') + '<td class="r">' + f2(d * 100, 3) + ' %</td><td class="' + (ok ? 'pass' : 'fail') + '">' + (ok ? '✓ ≤ 2 %' : '✕') + '</td></tr>'; }); });
+  return h + '</table></div><p class="note">' + (allok ? '모든 SCL이 2 % 기준 만족.' : '2 % 초과 항목이 있습니다 — n_t를 늘리세요.') + '</p>';
+}
+function renderScl() {
+  var R = SCLR[selScl]; if (!R) { $('#sclTable').innerHTML = ''; return; }
+  if (R.err) { $('#sclTable').innerHTML = '<tr><td class="fail">' + esc(R.err) + '</td></tr>'; return; }
+  var L = R.L, n = L.n;
+  $('#sclLead').textContent = R.sc.name + ': 내면 (' + fu(R.en.A[0], 'L', 2) + ', ' + fu(R.en.A[1], 'L', 2) + ') → 외면 (' + fu(R.en.B[0], 'L', 2) + ', ' + fu(R.en.B[1], 'L', 2) + ') ' + un('L') + ', 길이 ' + mm(L.T, 3) + ', 두께 방향 단위벡터 n = (' + f2(n[0], 4) + ', ' + f2(n[1], 4) + '). 적분점 ' + L.xs.length + '개(Simpson).';
+  var C = [['n', 'σ_n (두께)'], ['m', 'σ_m (경선)'], ['h', 'σ_θ (원주)'], ['nm', 'τ_nm (전단)']];
+  var h = '<tr><th>성분 [' + un('S') + ']</th><th class="r">막</th><th class="r">굽힘 (내면)</th><th class="r">m+b 내면</th><th class="r">m+b 외면</th><th class="r">전체 내면</th><th class="r">전체 외면</th><th class="r">peak 내면</th><th class="r">peak 외면</th></tr>';
+  C.forEach(function (c) { var k = c[0]; h += '<tr><td>' + c[1] + '</td>' + [L.mem[k], L.ben[k], L.mem[k] + L.ben[k], L.mem[k] - L.ben[k], L.tot[k].i, L.tot[k].o, L.peak.i[k], L.peak.o[k]].map(function (v) { return '<td class="r">' + fu(v, 'S', 3) + '</td>'; }).join('') + '</tr>'; });
+  h += '<tr class="gov"><td><b>Tresca SI</b></td><td class="r"><b>' + fu(L.SI_m, 'S', 3) + '</b></td><td class="r">—</td><td class="r"><b>' + fu(L.SI_mb_i, 'S', 3) + '</b></td><td class="r"><b>' + fu(L.SI_mb_o, 'S', 3) + '</b></td><td class="r">' + fu(L.SI_tot_i, 'S', 3) + '</td><td class="r">' + fu(L.SI_tot_o, 'S', 3) + '</td><td class="r">' + fu(L.SI_F_i, 'S', 3) + '</td><td class="r">' + fu(L.SI_F_o, 'S', 3) + '</td></tr>';
+  $('#sclTable').innerHTML = h;
+  $('#ttLeg').innerHTML = TTC.map(function (c) { return '<span><i style="background:var(--' + c[2] + ')"></i>' + c[1] + '</span>'; }).join('') + '<span>실선 = 전체 응력, 점선 = 막+굽힘 선형화</span>';
+  var el = document.getElementById('figTT'); if (el._draw) el._draw();
+}
+$('#sclSel').addEventListener('change', function () { selScl = +this.value; renderScl(); renderCalc(); drawSec(); });
+
+/* ---------- calculation basis ---------- */
+function calcHTML() {
+  var R = SCLR[selScl]; if (!R || !R.L) return '<p>SCL이 없습니다.</p>'; var L = R.L, h = [];
+  h.push('<h2>계산 근거 — ' + esc(R.sc.name) + '</h2><p class="lead">단위: ' + un('L') + ', ' + un('F') + ', ' + un('S') + '. 응력적분법(ASME VIII-2 Annex 5-A, flat-plate 식).</p>');
+  h.push('<h3>1. 유한요소 정식화</h3><div class="eq">K = ∫∫ Bᵀ D B · r dr dz (2π 생략, 단위 라디안당),  ε = [ε_r, ε_z, ε_θ, γ_rz] = [∂u_r/∂r, ∂u_z/∂z, u_r/r, ∂u_r/∂z + ∂u_z/∂r]</div>');
+  h.push('<div class="eq">D = E/((1+ν)(1−2ν)) · [[1−ν, ν, ν, 0], [ν, 1−ν, ν, 0], [ν, ν, 1−ν, 0], [0, 0, 0, (1−2ν)/2]],  E = ' + mp(inp.E, 0) + ', ν = ' + inp.nu + '</div>');
+  h.push('<div class="eq">f_p = ∫ N · P · n · r dΓ  (내면, 3점 Gauss),  ' + esc(uTxt(res.bcText.join(' ; '))) + '</div>');
+  h.push('<h3>2. SCL과 국부좌표</h3><div class="eq">A = (' + fu(R.en.A[0], 'L', 3) + ', ' + fu(R.en.A[1], 'L', 3) + '),  B = (' + fu(R.en.B[0], 'L', 3) + ', ' + fu(R.en.B[1], 'L', 3) + '),  t = |AB| = ' + mm(L.T, 3) + ',  n = (B−A)/t = (' + f2(L.n[0], 4) + ', ' + f2(L.n[1], 4) + '),  m = (−n_z, n_r)</div>');
+  h.push('<div class="eq">σ_n = σ_r n_r² + σ_z n_z² + 2τ_rz n_r n_z,  σ_m = σ_r m_r² + σ_z m_z² + 2τ_rz m_r m_z,  τ_nm = σ_r n_r m_r + σ_z n_z m_z + τ_rz (n_r m_z + n_z m_r),  σ_θ 그대로</div>');
+  h.push('<h3>3. 선형화</h3><div class="eq">σ_mem = (1/t)∫₀ᵗ σ dx :  σ_n ' + fu(L.mem.n, 'S', 3) + ',  σ_m ' + fu(L.mem.m, 'S', 3) + ',  σ_θ ' + fu(L.mem.h, 'S', 3) + ',  τ_nm ' + mp(L.mem.nm, 3) + '</div>');
+  h.push('<div class="eq">σ_ben(내면) = (6/t²)∫₀ᵗ σ (t/2 − x) dx  — σ_m, σ_θ에만:  σ_m ' + fu(L.ben.m, 'S', 3) + ',  σ_θ ' + mp(L.ben.h, 3) + '  (σ_n, τ_nm 굽힘 = 0)</div>');
+  h.push('<div class="eq">peak = 전체 − (막 ± 굽힘):  내면 σ_m ' + fu(L.peak.i.m, 'S', 3) + ', σ_θ ' + fu(L.peak.i.h, 'S', 3) + ' ;  외면 σ_m ' + fu(L.peak.o.m, 'S', 3) + ', σ_θ ' + mp(L.peak.o.h, 3) + '</div>');
+  h.push('<h3>4. Tresca stress intensity</h3><div class="eq">σ₁,₂ = (σ_n+σ_m)/2 ± √(((σ_n−σ_m)/2)² + τ_nm²),  σ₃ = σ_θ,  S = max(|σ₁−σ₂|, |σ₂−σ₃|, |σ₃−σ₁|)</div>');
+  h.push('<div class="eq">S_막 = ' + fu(L.SI_m, 'S', 3) + ',  S_막+굽힘 = max(내 ' + fu(L.SI_mb_i, 'S', 3) + ', 외 ' + fu(L.SI_mb_o, 'S', 3) + ') = ' + fu(L.SI_mb, 'S', 3) + ',  S_전체 = ' + mp(L.SI_tot, 3) + '</div>');
+  h.push('<h3>5. 분류와 판정 (S_m = ' + mp(inp.Sm, 1) + ')</h3><div class="eq">' + R.sc.mem + ' / ' + R.sc.ben + ' — ' + esc(R.sc.basis || defaultBasis(R.sc)) + '</div>');
+  R.A.forEach(function (a) { h.push('<div class="eq">' + a.label + ':  ' + fu(a.val, 'S', 2) + ' ' + (a.ok ? '≤' : '>') + ' ' + mp(a.lim, 1) + ',  여유율 = ' + fu(a.lim, 'S', 1) + '/' + fu(a.val, 'S', 2) + ' − 1 = ' + pc(a.margin, 2) + '</div>'); });
+  return h.join('');
+}
+function renderCalc() { $('#calcBox').innerHTML = calcHTML(); }
+
+/* ---------- verification ---------- */
+function verTests() {
+  var T = [];
+  function add(group, name, a, b, tol, mode, note, d) { var e = mode === 'abs' ? Math.abs(a - b) : Math.abs(a / b - 1); T.push({ group: group, name: name, a: a, b: b, e: e, tol: tol, ok: e <= tol, mode: mode, note: note || '', d: d || 'S' }); }
+  verR.forEach(function (V) {
+    var gN = '공통 검증 모델 (' + (V.end === 'closedEnd' ? 'closed-end' : 'plane strain') + ') vs Lamé', X = V.X, L = V.L, sc = X.sth.m;
+    add(gN, 'σ_θ 막', L.mem.h, X.sth.m, 0.01); add(gN, 'σ_θ 굽힘', L.ben.h, X.sth.b, 0.01); add(gN, 'σ_r 막', L.mem.n, X.sr.m, 0.01);
+    add(gN, 'σ_z 막', L.mem.m, X.sz.m, 0.01); add(gN, 'σ_z 굽힘 (정확해 0, σ_θ막 대비)', (L.ben.m - X.sz.b) / sc, 0, 0.01, 'abs');
+    add(gN, 'P_m (SI 막)', L.SI_m, V.siX.m, 0.01); add(gN, 'P_m + P_b (SI 막+굽힘)', L.SI_mb, V.siX.mb, 0.01);
+    add(gN, '축력 ∫σ_z·2πr dr [' + un('F') + ']', V.Fz, V.Fx, 0.01, null, V.end === 'closedEnd' ? '기준 P·π·R_i²' : '평면변형 기준 2νA·π(R_o²−R_i²)', 'F');
+    var mid = V.S[V.S.length >> 1], Em = V.r.inp.E; add(gN, '내면 변위 u_r [' + un('L') + ']', mid.i.ur, V.Lm.ur(100, Em), 0.01, null, 'Lamé u_r = r/E·[σ_θ − ν(σ_r + σ_z)]', 'L'); add(gN, '외면 변위 u_r [' + un('L') + ']', mid.o.ur, V.Lm.ur(150, Em), 0.01, null, '', 'L');
+  });
+  var g = res.g, sF = g.shape === 'cyl' ? g.sMax / 2 : g.sMin * 0.6, Fz = E.axialForce(res, sF), Fx = E.expectedAxial(res);
+  add('현재 모델 평형', '원통 단면 s = ' + mm(sF, 0) + ' 축력 ∫σ_z·2πr dr [' + un('F') + ']', Fz, Fx, 0.01, null, g.shape === 'cyl' && inp.endBC !== 'closedEnd' ? '평면변형 기준' : '기준 P·π·R_i²', 'F');
+  if (!(g.shape === 'cyl' && inp.endBC !== 'closedEnd')) add('현재 모델 평형', 'u_z = 0 면 반력 합 [' + un('F') + ']', -res.reactZ, Fx, 0.01, null, '외력(압력 축방향 합력)과 반력의 평형', 'F');
+  if (!conv) convergence();
+  SCLR.forEach(function (R, k) { if (!conv[2].v[k]) return; add('메쉬 수렴 (n_t ' + conv[1].nt + ' vs ' + conv[2].nt + ')', R.sc.name + ' SI 막+굽힘', conv[1].v[k].mb, conv[2].v[k].mb, 0.02); });
+  return T;
+}
+function renderVer() {
+  if (!verR) return; var T = verTests(), ok = T.filter(function (t) { return t.ok; }).length, grp = '';
+  var h = '<h2>검증 — ' + ok + ' / ' + T.length + ' 통과</h2><p class="lead">공통 검증 모델(R_i ' + mm(100, 0) + ', t ' + mm(50, 0) + ', P ' + pr(10, 0) + ')은 현재 입력과 별개로 매번 다시 풀어 Lamé 정확해와 비교합니다. 기준: 선형화·변위 1 %, 축력·평형 1 %, 수렴 2 %.</p><div class="scroll"><table><tr><th>검사</th><th class="r">프로그램</th><th class="r">기준값</th><th class="r">차이</th><th>판정</th></tr>';
+  T.forEach(function (t) { if (t.group !== grp) { grp = t.group; h += '<tr><th colspan="5" style="padding-top:12px">' + esc(grp) + '</th></tr>'; }
+    h += '<tr><td>' + esc(t.name) + (t.note ? '<br><span class="note">' + esc(t.note) + '</span>' : '') + '</td><td class="r">' + (t.mode === 'abs' ? f2(t.a * 100, 4) + ' %' : (t.a * cf(t.d)).toPrecision(7)) + '</td><td class="r">' + (t.mode === 'abs' ? '0' : (t.b * cf(t.d)).toPrecision(7)) + '</td><td class="r">' + f2(t.e * 100, 4) + ' %</td><td class="' + (t.ok ? 'pass' : 'fail') + '">' + (t.ok ? '✓ ≤ ' + t.tol * 100 + ' %' : '✕') + '</td></tr>'; });
+  $('#verBox').innerHTML = h + '</table></div><p class="note">값 단위: 응력 ' + un('S') + ', 축력 ' + un('F') + ', 변위 ' + un('L') + '.</p>';
+  renderAbq();
+}
+/* Abaqus/ANSYS comparison: user types commercial-code linearized values */
+var ABQV = [['sthm', 'σ_θ 막', function (V) { return V.L.mem.h; }], ['sthb', 'σ_θ 굽힘', function (V) { return V.L.ben.h; }], ['srm', 'σ_r 막', function (V) { return V.L.mem.n; }], ['szm', 'σ_z 막', function (V) { return V.L.mem.m; }], ['szb', 'σ_z 굽힘 (정확해 0 → σ_θ막 대비 절대차)', function (V) { return V.L.ben.m; }, 'abs'], ['pm', 'P_m (SI)', function (V) { return V.L.SI_m; }], ['pmb', 'P_m+P_b (SI)', function (V) { return V.L.SI_mb; }]];
+function cmpCell(mine, theirs, tol, scale) { var v = parseFloat(theirs); if (!isFinite(v)) return '<td class="r">—</td><td></td>'; var d = scale ? Math.abs(mine - v) / scale : Math.abs(mine / v - 1); return '<td class="r">' + f2(d * 100, 2) + ' %</td><td class="' + (d <= tol ? 'pass' : 'fail') + '">' + (d <= tol ? '✓' : '✕ 원인 분석 필요') + '</td>'; }
+function renderAbq() {
+  var A = inp.abq, V = verR[0];
+  var h = '<h2>상용 프로그램 비교 (문제 5)</h2><p class="lead">Abaqus Viewer의 stress linearization(또는 ANSYS linearized stress) 값을 입력하면 차이를 계산합니다. 메쉬·경계·하중이 같은 입력 파일은 좌측 "Abaqus .inp"로 내보냅니다. SCL 끝점은 아래 표의 (r, z)를 그대로 쓰세요.</p>';
+  h += '<h3>공통 검증 모델 (plane strain, SCL (' + fu(100, 'L', 0) + ', ' + fu(25, 'L', 0) + ') → (' + fu(150, 'L', 0) + ', ' + mm(25, 0) + ')) — 기준 1 %</h3><div class="scroll abq"><table><tr><th>성분</th><th class="r">본 프로그램 [' + un('S') + ']</th><th class="r">Abaqus/ANSYS [' + un('S') + ']</th><th class="r">차이</th><th>판정</th></tr>' +
+    ABQV.map(function (q) { var mine = q[2](V); return '<tr><td>' + q[1] + '</td><td class="r">' + fu(mine, 'S', 3) + '</td><td class="r"><input data-ab="ver.' + q[0] + '" value="' + esc(dv(A.ver[q[0]], 'S')) + '" inputmode="decimal"></td>' + cmpCell(mine, A.ver[q[0]], 0.01, q[3] ? Math.abs(V.L.mem.h) : 0) + '</tr>'; }).join('') + '</table></div><p class="note">σ_r 굽힘은 과제 규칙(굽힘은 경선·원주 성분만)에 따라 0으로 정의되므로 비교하지 않습니다.</p>';
+  h += '<h3>현재 모델 SCL — 막·막+굽힘 3 %, peak 10 %</h3><div class="scroll abq"><table><tr><th>SCL</th><th class="r">내면 (r, z)</th><th class="r">외면 (r, z)</th><th>항목</th><th class="r">본 프로그램 [' + un('S') + ']</th><th class="r">Abaqus/ANSYS [' + un('S') + ']</th><th class="r">차이</th><th>판정</th></tr>';
+  SCLR.forEach(function (R) { if (!R.L) return; var a = A.scl[R.sc.name] || {};
+    [['m', 'SI 막', R.L.SI_m, 0.03], ['mb', 'SI 막+굽힘', R.L.SI_mb, 0.03], ['pk', 'SI 전체 (총응력)', R.L.SI_tot, 0.10], ['pf', 'SI peak F (전체 − 선형화)', R.L.SI_F, 0.10]].forEach(function (q, j) {
+      h += '<tr>' + (j === 0 ? '<td rowspan="4">' + esc(R.sc.name) + '</td><td class="r" rowspan="4">(' + fu(R.en.A[0], 'L', 3) + ', ' + fu(R.en.A[1], 'L', 3) + ')</td><td class="r" rowspan="4">(' + fu(R.en.B[0], 'L', 3) + ', ' + fu(R.en.B[1], 'L', 3) + ')</td>' : '') + '<td>' + q[1] + '</td><td class="r">' + fu(q[2], 'S', 3) + '</td><td class="r"><input data-ab="scl.' + esc(R.sc.name) + '.' + q[0] + '" value="' + esc(dv(a[q[0]], 'S')) + '" inputmode="decimal"></td>' + cmpCell(q[2], a[q[0]], q[3]) + '</tr>'; }); });
+  h += '</table></div><p class="note">peak 비교: Abaqus 선형화 보고서에서 peak로 표시된 값이 총응력이면 "SI 전체" 줄, (전체 − 막 − 굽힘)이면 "SI peak F" 줄과 비교하세요. 설정(축대칭 곡률 보정 여부, bending 성분)이 본 과제 규칙(flat-plate, 굽힘은 σ_m·σ_θ만)과 다르면 차이가 날 수 있습니다.</p>';
+  $('#abqBox').innerHTML = h;
+}
+$('#abqBox').addEventListener('change', function (ev) {
+  var k = ev.target.dataset.ab; if (!k) return; var p = k.split('.'), x = parseFloat(ev.target.value), val = isFinite(x) ? x / cf('S') : ''; // stored in MPa
+  if (p[0] === 'ver') inp.abq.ver[p[1]] = val; else { var nm = p.slice(1, -1).join('.'); inp.abq.scl[nm] = inp.abq.scl[nm] || {}; inp.abq.scl[nm][p[p.length - 1]] = val; }
+  saveLS(); renderAbq();
+});
+
+/* ---------- report ---------- */
+function abqRows() { // only entered values; same tolerances as the 검증 tab
+  var A = inp.abq, V = verR[0], out = [], row = function (who, lab, mine, v, tol, scale) { v = parseFloat(v); if (!isFinite(v)) return; var d = scale ? Math.abs(mine - v) / scale : Math.abs(mine / v - 1); out.push([who, lab, fu(mine, 'S', 3), fu(v, 'S', 3), f2(d * 100, 2) + ' %', (d <= tol ? '통과 (≤ ' : '불통과 (> ') + tol * 100 + ' %)']); };
+  ABQV.forEach(function (q) { row('공통 검증 모델', q[1], q[2](V), A.ver[q[0]], 0.01, q[3] ? Math.abs(V.L.mem.h) : 0); });
+  SCLR.forEach(function (R) { if (!R.L) return; var a = A.scl[R.sc.name] || {};
+    [['m', 'SI 막', R.L.SI_m, 0.03], ['mb', 'SI 막+굽힘', R.L.SI_mb, 0.03], ['pk', 'SI 전체', R.L.SI_tot, 0.10], ['pf', 'SI peak F', R.L.SI_F, 0.10]].forEach(function (q) { row(R.sc.name, q[1], q[2], a[q[0]], q[3]); }); });
+  return out.length ? out : [['—', '아직 입력 안 됨 (검증 탭 "상용 프로그램 비교"에 Abaqus 값 입력)', '', '', '', '']];
+}
+function inputRows() {
+  var g = res.g;
+  return [['형상', SHAPES.filter(function (s) { return s[0] === inp.shape; })[0][1]], ['치수', 'R_i = ' + mm(inp.Ri, 1) + ', t = ' + mm(inp.t, 1) + (inp.shape === 'taper' ? ', t₂ = ' + mm(inp.t2, 1) + ', 테이퍼 길이 L = 3(t₂−t₁) = ' + mm(g.Lt, 1) : '') + (inp.shape === 'cyl' ? ', 길이 ' + mm(inp.Lcyl, 1) : ', 원통 길이 ' + mm(g.Lc, 0))],
+    ['재료', 'E = ' + mp(inp.E, 0) + ', ν = ' + inp.nu + ', S_m = ' + mp(inp.Sm, 1) + (US() ? ' (= ' + inp.Sm + ' MPa)' : '') +
+      (MATS[inp.mat] ? '; ' + MATS[inp.mat][0].replace(/ \(.*/, '') + ', ' + inp.Tdes + ' °C 이하 — S_m 출처: ASME BPVC II-D (Metric) 2019, Table 2A Line ' + MATS[inp.mat][1] : '; S_m 직접 입력')], ['하중', '내압 P = ' + pr(inp.P, 2) + (US() ? ' (= ' + inp.P + ' MPa)' : '')], ['단위계', US() ? 'US 표시 (in, lbf, ksi, 내압 psi) — 계산은 SI(mm, N, MPa)로 하고 표시만 환산' : 'SI (mm, N, MPa)'], ['해석', '축대칭 선형 탄성, 소변형; ' + (inp.integ === 'reduced' ? 'CAX8R 대응' : 'CAX8 대응') + ', n_t = ' + inp.nt],
+    ['선형화·SI', 'ASME VIII-2 Annex 5-A 응력적분법(flat-plate), Tresca stress intensity'], ['도구·라이브러리', '브라우저 HTML/CSS/JavaScript 단일 파일; ' + LIBS]];
+}
+function reportBlocks() { // shared content for HTML and docx
+  var g = res.g, M = res.M, gr = govRow(); if (!conv) convergence(); var T = verTests();
+  return { title: '축대칭 압력용기 SCL 응력선형화 · NB-3200 평가 보고서', sid: inp.sid || '', sname: inp.sname || '', inputs: inputRows(),
+    meshRows: [['요소 / 절점 / 자유도', M.el.length + ' / ' + M.nn + ' / ' + res.nd], ['요소', (inp.integ === 'reduced' ? 'CAX8R' : 'CAX8') + ' 대응 8절점 축대칭'], ['경계조건', uTxt(res.bcText.join('; '))], ['경계조건 근거', bcReason().replace(/<[^>]+>/g, '')], ['stress recovery', 'SCL: 요소 내 직접 계산(역사상), 컨투어: 절점 평균']],
+    conv: conv, verRows: T.map(function (x) { return [x.group + ' — ' + x.name, x.mode === 'abs' ? f2(x.a * 100, 4) + ' %' : (x.a * cf(x.d)).toPrecision(7), x.mode === 'abs' ? '0' : (x.b * cf(x.d)).toPrecision(7), f2(x.e * 100, 4) + ' %', x.ok ? '통과' : '불통과']; }), abqRows: abqRows(),
+    scl: SCLR.filter(function (R) { return R.L; }), asm: asmRows().rows, ver: T, gov: gr,
+    concl: (gr ? (SCLR.filter(function (R) { return R.A; }).every(function (R) { return R.A.every(function (a) { return a.ok; }); }) ? '평가한 모든 SCL이 과제에서 지정한 강도 조건(NB-3221: P_m ≤ S_m, P_L ≤ 1.5S_m, P_m(P_L)+P_b ≤ 1.5S_m; NB-3222.2: 단일 압력 사이클 0↔P의 P+Q 범위 ≤ 3S_m)을 만족함. ' : '불만족 항목이 있음. ') + (SCLR.some(function (R) { return R.err; }) ? '선형화에 실패한 SCL은 제외했음. ' : '') + '가장 작은 여유는 ' + SCLR[gr.k].sc.name + '의 ' + gr.a.label + ' (계산 ' + mp(gr.a.val, 2) + ', 허용 ' + mp(gr.a.lim, 1) + ', 여유율 ' + pc(gr.a.margin) + ')임.' : '') + (inp.shape === 'cyl' ? '' : ' hot spot은 s = ' + mm(scan.sMax, 1) + ' (SI 막+굽힘 ' + mp(scan.SImax, 1) + ').'),
+    limits: '선형 탄성·소변형 가정(소성·좌굴 미고려). 선형화는 flat-plate 식으로 축대칭 곡률 보정을 하지 않음. 응력분류는 사용자가 NB-3217에 따라 선택한 값임. 압력 단일 사이클(0 ↔ P)만 고려하고 열응력·외부하중·피로(peak)는 평가하지 않았으므로 ASME III 전체 적합성 판정은 아님. hot spot 위치는 메쉬에 따라 조금 움직였음(n_t 2~16에서 s ≈ ' + fu(76, 'L', 0) + '~' + mm(86, 0) + ', 최대 SI 변화 < 0.5 %). 상용 프로그램 비교는 검증 탭의 입력값에 의존함.' };
+}
+function reportHTML() {
+  var B = reportBlocks(), C = LIGHT, W = 700, t = function (rows, head) { return '<table border="1" cellspacing="0" cellpadding="5" style="border-collapse:collapse;width:100%">' + (head ? '<tr>' + head.map(function (x) { return '<th style="background:#eef4fa">' + esc(x) + '</th>'; }).join('') + '</tr>' : '') + rows.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; };
+  var h = '<p>학번: ' + esc(B.sid) + ' &nbsp;&nbsp; 성명: ' + esc(B.sname) + '</p><h1>' + B.title + '</h1>';
+  h += '<h2>1. 입력 요약</h2>' + t(B.inputs, ['항목', '값']);
+  h += '<h2>2. 메쉬 · 수렴성 · 평형 검산</h2><img alt="메쉬" style="max-width:100%" src="' + secPNGurl('none', true, false) + '">' + t(B.meshRows, ['항목', '값']);
+  h += t(B.scl.map(function (R, k) { return [R.sc.name].concat(B.conv.map(function (c) { return c.v[SCLR.indexOf(R)] ? mp(c.v[SCLR.indexOf(R)].mb, 2)  : '—'; })); }), ['SCL (SI 막+굽힘)'].concat(B.conv.map(function (c) { return 'n_t = ' + c.nt; })));
+  h += '<p>검증 (Lamé 정확해 · 축력 평형 · 메쉬 수렴)</p>' + t(B.verRows, ['검산', '프로그램', '기준', '차이', '판정']) + '<p>상용 프로그램(Abaqus) 비교</p>' + t(B.abqRows, ['대상', '항목', '본 프로그램 [' + un('S') + ']', 'Abaqus [' + un('S') + ']', '차이', '판정']);
+  h += '<h2>3. 응력 분포</h2><img alt="σθ" style="max-width:100%" src="' + secPNGurl('th', false, false) + '"><img alt="Tresca" style="max-width:100%" src="' + secPNGurl('SI', false, false) + '">';
+  h += '<p><b>변형 형상</b> (변위 확대 표시)</p><img alt="변형 형상" style="max-width:100%" src="' + defCanvas(640, 520).toDataURL('image/png') + '">';
+  h += '<p><b>내면 변위 분포</b> (u_r 파랑, u_z 주황, u_n 청록 점선)</p>' + chDisp(W, 260, C, '#fff').svg;
+  ['i', 'o'].forEach(function (sd) { h += '<p><b>' + (sd === 'i' ? '내면' : '외면') + ' 응력 분포</b> (절점 평균; σ_m 파랑, σ_θ 주황, σ_n 청록, Tresca SI 보라)</p>' + chSurf(W, 260, C, '#fff', sd).svg; });
+  h += '<h2>4. SCL 위치와 정의</h2><img alt="SCL" style="max-width:100%" src="' + secPNGurl('none', false, true) + '">' + t(B.scl.map(function (R) { return [R.sc.name, R.en.s == null ? '(r,z) 직접' : mm(R.en.s, 2) , '(' + fu(R.en.A[0], 'L', 3) + ', ' + fu(R.en.A[1], 'L', 3) + ')', '(' + fu(R.en.B[0], 'L', 3) + ', ' + fu(R.en.B[1], 'L', 3) + ')', mm(R.L.T, 3) ]; }), ['SCL', 's', '내면 (r, z) [' + un('L') + ']', '외면 (r, z) [' + un('L') + ']', '길이']);
+  h += '<h2>5. SCL별 선형화 결과</h2>' + t(B.scl.map(function (R) { var L = R.L; return [R.sc.name, fu(L.mem.m, 'S', 2), fu(L.mem.h, 'S', 2), fu(L.mem.n, 'S', 2), fu(L.ben.m, 'S', 2), fu(L.ben.h, 'S', 2), fu(L.SI_m, 'S', 2), fu(L.SI_mb_i, 'S', 2), fu(L.SI_mb_o, 'S', 2), fu(L.SI_tot, 'S', 2), fu(L.SI_F, 'S', 2)]; }), ['SCL', 'σ_m 막', 'σ_θ 막', 'σ_n 막', 'σ_m 굽힘', 'σ_θ 굽힘', 'SI 막', 'SI m+b 내면', 'SI m+b 외면', 'SI 전체', 'SI peak']) + '<p>단위: ' + un('S') + '. 굽힘은 내면 값(외면은 부호 반대). SI peak = (전체 − 막 − 굽힘) 성분의 Tresca, 내·외면 중 큰 값.</p>' + t(B.scl.map(function (R) { var L = R.L; return [R.sc.name].concat(['n', 'm', 'h', 'nm'].map(function (k) { return fu(L.peak.i[k], 'S', 2) + ' / ' + fu(L.peak.o[k], 'S', 2); })); }), ['SCL', 'σ_n peak 내/외', 'σ_m peak 내/외', 'σ_θ peak 내/외', 'τ_nm peak 내/외']);
+  B.scl.forEach(function (R) { var o = chTT(W, 260, C, '#fff', SCLR.indexOf(R)); if (o) h += '<p><b>' + esc(R.sc.name) + '</b> 두께 방향 분포 (σ_m 파랑, σ_θ 주황, σ_n 청록; 실선 전체 / 점선 선형화)</p>' + o.svg; });
+  h += '<h2>6. 응력분류 근거</h2>' + t(B.scl.map(function (R) { return [R.sc.name, R.sc.mem, R.sc.ben, R.sc.basis || defaultBasis(R.sc)]; }), ['SCL', '막', '굽힘', '근거 (NB-3217)']);
+  h += '<h2>7. 판정표</h2>' + t(B.asm.map(function (r) { return r.plain; }), ['SCL', '조건', '계산값', '허용값', '여유율', '판정']);
+  var ou = chUtil(W, 0, C, '#fff'); if (ou) h += '<p><b>판정별 이용률</b> (계산값 ÷ 허용값; 주황 = 최소 여유)</p>' + ou.svg;
+  h += '<h2>8. 결론과 한계</h2><p>' + esc(B.concl) + '</p><p>한계: ' + esc(B.limits) + '</p>';
+  return h;
+}
+function secCanvas(field, mesh, scl, W, H) {
+  var c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; var ctx = c.getContext('2d'); ctx.scale(2, 2);
+  paintSection(ctx, W, H, fitView(W, H), LIGHT, { field: field, mesh: mesh || field === 'none', ticks: true, scl: scl ? SCLR : [], sel: -1, gov: govIdx(), bg: '#ffffff', bodyFill: '#dfe5ec' }); return c;
+}
+function defCanvas(W, H) { var c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; var ctx = c.getContext('2d'); ctx.scale(2, 2); paintDef(ctx, W, H, LIGHT, curSF(), '#ffffff'); return c; }
+function secPNGurl(field, mesh, scl) { return secCanvas(field, mesh, scl, 640, 520).toDataURL('image/png'); }
+function renderRep() { if (!res) return; if (stale) { $('#repPreview').innerHTML = '<p class="warn">⚠ 입력 오류 상태입니다. 입력을 고치면 보고서가 다시 만들어집니다.</p>'; return; } $('#repPreview').innerHTML = '<h2>미리보기</h2>' + reportHTML().replace(/<h1>/, '<h3>').replace(/<\/h1>/, '</h3>'); }
+
+function loadScript(src) { return new Promise(function (ok, no) { if (document.querySelector('script[src="' + src + '"]')) return ok(); var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('라이브러리를 불러오지 못했습니다: ' + src)); }; document.head.appendChild(s); }); }
+var dlNS = null;
+async function saveFile(name, data) {
+  if (window.claude && window.claude.use) { try { if (!dlNS) dlNS = await window.claude.use('downloads'); } catch (e) { dlNS = null; } }
+  if (dlNS) { await dlNS.save({ filename: name, data: data }); return; }
+  var blob = data instanceof Blob ? data : new Blob([data]); var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+['sid', 'sname'].forEach(function (k) { $('#r_' + k).addEventListener('input', function () { inp[k] = this.value; $('#i_' + k).value = this.value; saveLS(); renderRep(); }); });
+function msg(t) { $('#repMsg').textContent = t; }
+function svgToPng(svg, W, H) { return new Promise(function (ok, no) { var img = new Image(); img.onload = function () { var c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.scale(2, 2); x.drawImage(img, 0, 0, W, H); c.toBlob(function (b) { b.arrayBuffer().then(function (ab) { ok(new Uint8Array(ab)); }); }, 'image/png'); }; img.onerror = function () { no(new Error('그림 변환 실패')); }; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }); }
+function canvasPng(c) { return new Promise(function (ok) { c.toBlob(function (b) { b.arrayBuffer().then(function (ab) { ok(new Uint8Array(ab)); }); }, 'image/png'); }); }
+async function makeDocx() {
+  if (notReady()) { msg(pending ? '입력 변경을 계산하는 중입니다. 잠시 후 다시 누르세요.' : '입력 오류 상태에서는 보고서를 만들 수 없습니다. 좌측 경고를 먼저 해결하세요.'); return; }
+  var gen0 = solveGen;
+  msg('docx 라이브러리를 불러오는 중…');
+  await loadScript('https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js');
+  var D = window.docx, B = reportBlocks(), C = LIGHT, W = 620;
+  var run = function (t, o) { return new D.TextRun(Object.assign({ text: String(t), font: 'Malgun Gothic', size: 20 }, o || {})); };
+  var P = function (t, o) { return new D.Paragraph(Object.assign({ children: [run(t)] }, o || {})); };
+  var H2 = function (t) { return new D.Paragraph({ heading: D.HeadingLevel.HEADING_2, spacing: { before: 240 }, children: [new D.TextRun({ text: t, font: 'Malgun Gothic' })] }); };
+  var TB = function (head, rows) { var mk = function (cells, hd) { return new D.TableRow({ children: cells.map(function (c) { return new D.TableCell({ shading: hd ? { fill: 'EEF4FA' } : undefined, children: [new D.Paragraph({ children: [run(c, { bold: !!hd, size: 17 })] })] }); }) }); }; return new D.Table({ width: { size: 100, type: D.WidthType.PERCENTAGE }, rows: [mk(head, 1)].concat(rows.map(function (r) { return mk(r); })) }); };
+  var IMGc = async function (canvas, w, h) { return new D.Paragraph({ children: [new D.ImageRun({ data: await canvasPng(canvas), transformation: { width: w, height: h } })] }); };
+  var IMGs = async function (svg, w, h) { return new D.Paragraph({ children: [new D.ImageRun({ data: await svgToPng(svg, w, h), transformation: { width: w * 0.95, height: h * 0.95 } })] }); };
+  msg('그림을 만드는 중…');
+  var kids = [new D.Paragraph({ children: [run('학번: ' + B.sid + '          성명: ' + B.sname, { bold: true })] }),
+    new D.Paragraph({ heading: D.HeadingLevel.HEADING_1, children: [new D.TextRun({ text: B.title, font: 'Malgun Gothic' })] }),
+    H2('1. 입력 요약'), TB(['항목', '값'], B.inputs),
+    H2('2. 메쉬 · 수렴성 · 평형 검산'), await IMGc(secCanvas('none', true, false, 560, 460), 560, 460), TB(['항목', '값'], B.meshRows),
+    P('메쉬 수렴성 (SCL별 SI 막+굽힘, ' + un('S') + ')'), TB(['SCL'].concat(B.conv.map(function (c) { return 'n_t = ' + c.nt + ' (' + c.ne + '요소)'; })).concat(['마지막 두 단계 차이']), B.scl.map(function (R) { var k = SCLR.indexOf(R), v = B.conv.map(function (c) { return c.v[k] ? c.v[k].mb : NaN; }); return [R.sc.name].concat(v.map(function (x) { return fu(x, 'S', 2); })).concat([f2(Math.abs(v[2] / v[1] - 1) * 100, 3) + ' %']); })),
+    P('검증 (Lamé 정확해 · 축력 평형 · 메쉬 수렴)'), TB(['검산', '프로그램', '기준', '차이', '판정'], B.verRows), P('상용 프로그램(Abaqus) 비교'), TB(['대상', '항목', '본 프로그램 [' + un('S') + ']', 'Abaqus [' + un('S') + ']', '차이', '판정'], B.abqRows),
+    H2('3. 응력 분포'), P('σ_θ (원주응력, 절점 평균)'), await IMGc(secCanvas('th', false, false, 560, 460), 560, 460), P('Tresca stress intensity (절점 평균)'), await IMGc(secCanvas('SI', false, false, 560, 460), 560, 460),
+    P('변형 형상 (변위 확대 표시, 배율은 그림 아래 표기)'), await IMGc(defCanvas(560, 460), 560, 460),
+    P('내면 변위 분포 (u_r 파랑, u_z 주황, u_n 청록 점선; 세로 점선 = SCL)'), await IMGs(chDisp(W, 240, C, '#fff').svg, W, 240),
+    P('내면 응력 분포 (절점 평균; σ_m 파랑, σ_θ 주황, σ_n 청록, Tresca SI 보라)'), await IMGs(chSurf(W, 240, C, '#fff', 'i').svg, W, 240),
+    P('외면 응력 분포 (같은 색)'), await IMGs(chSurf(W, 240, C, '#fff', 'o').svg, W, 240),
+    H2('4. SCL 위치와 정의'), await IMGc(secCanvas('none', false, true, 560, 460), 560, 460),
+    TB(['SCL', 's', '내면 (r, z) [' + un('L') + ']', '외면 (r, z) [' + un('L') + ']', '길이'], B.scl.map(function (R) { return [R.sc.name, R.en.s == null ? '(r,z) 직접' : mm(R.en.s, 2) , '(' + fu(R.en.A[0], 'L', 3) + ', ' + fu(R.en.A[1], 'L', 3) + ')', '(' + fu(R.en.B[0], 'L', 3) + ', ' + fu(R.en.B[1], 'L', 3) + ')', mm(R.L.T, 3) ]; })),
+    H2('5. SCL별 선형화 결과 (' + un('S') + ')'), TB(['SCL', 'σ_m 막', 'σ_θ 막', 'σ_n 막', 'σ_m 굽힘', 'σ_θ 굽힘', 'SI 막', 'SI m+b 내면', 'SI m+b 외면', 'SI 전체', 'SI peak'], B.scl.map(function (R) { var L = R.L; return [R.sc.name, fu(L.mem.m, 'S', 2), fu(L.mem.h, 'S', 2), fu(L.mem.n, 'S', 2), fu(L.ben.m, 'S', 2), fu(L.ben.h, 'S', 2), fu(L.SI_m, 'S', 2), fu(L.SI_mb_i, 'S', 2), fu(L.SI_mb_o, 'S', 2), fu(L.SI_tot, 'S', 2), fu(L.SI_F, 'S', 2)]; })),
+    P('SI peak = (전체 − 막 − 굽힘) 성분의 Tresca, 내·외면 중 큰 값. 아래는 성분별 peak (내면 / 외면, ' + un('S') + ').'), TB(['SCL', 'σ_n peak', 'σ_m peak', 'σ_θ peak', 'τ_nm peak'], B.scl.map(function (R) { var L = R.L; return [R.sc.name].concat(['n', 'm', 'h', 'nm'].map(function (k) { return fu(L.peak.i[k], 'S', 2) + ' / ' + fu(L.peak.o[k], 'S', 2); })); }))];
+  for (var i = 0; i < B.scl.length; i++) { var k = SCLR.indexOf(B.scl[i]), o = chTT(W, 240, C, '#fff', k); kids.push(P(B.scl[i].sc.name + ' — 두께 방향 분포 (σ_m 파랑, σ_θ 주황, σ_n 청록; 실선 전체, 점선 선형화)')); kids.push(await IMGs(o.svg, W, 240)); }
+  kids.push(H2('6. 응력분류 근거 (NB-3217)'), TB(['SCL', '막', '굽힘', '근거'], B.scl.map(function (R) { return [R.sc.name, R.sc.mem, R.sc.ben, R.sc.basis || defaultBasis(R.sc)]; })),
+    H2('7. 판정표'), TB(['SCL', '조건', '계산값', '허용값', '여유율', '판정'], B.asm.map(function (r) { return r.plain; })));
+  var ou = chUtil(W, 0, C, '#fff'); if (ou) kids.push(P('판정별 이용률 (계산값 ÷ 허용값; 주황 = 최소 여유)'), await IMGs(ou.svg, W, ou.h));
+  kids.push(
+    H2('8. 결론과 한계'), P(B.concl), P('한계: ' + B.limits));
+  var doc = new D.Document({ styles: { default: { document: { run: { font: 'Malgun Gothic' } } } }, sections: [{ properties: { page: { margin: { top: 1000, bottom: 1000, left: 1000, right: 1000 } } }, headers: { default: new D.Header({ children: [P('학번: ' + B.sid + '   성명: ' + B.sname + '   — ' + B.title)] }) }, children: kids }] });
+  if (solveGen !== gen0 || notReady()) { msg('보고서를 만드는 동안 입력이 바뀌어 저장하지 않았습니다. 다시 누르세요.'); return; }
+  var blob = await D.Packer.toBlob(doc);
+  msg('저장 확인을 기다리는 중…');
+  await saveFile('Report_' + (inp.shape === 'cyl' ? '공통검증모델' : '본인문제') + '.docx', blob);
+  msg('Word 보고서를 저장했습니다.');
+}
+$('#bDocx').addEventListener('click', function () { makeDocx().catch(function (e) { msg(e && e.code === 'declined' ? '저장을 취소했습니다.' : '생성 실패: ' + (e.message || e.code || e)); }); });
+$('#bHtml').addEventListener('click', function () { if (notReady()) { msg(pending ? '입력 변경을 계산하는 중입니다. 잠시 후 다시 누르세요.' : '입력 오류 상태에서는 보고서를 만들 수 없습니다.'); return; } var h = '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>SCL 선형화 보고서</title><style>body{font-family:Arial,"Malgun Gothic",sans-serif;max-width:820px;margin:24px auto;color:#10223a;line-height:1.5}td,th{font-size:13px}</style></head><body>' + reportHTML() + '</body></html>'; saveFile('Report.html', h).then(function () { msg('HTML 보고서를 저장했습니다.'); }).catch(function (e) { msg('저장 실패: ' + (e.message || e.code)); }); });
+$('#bSaveJ').addEventListener('click', function () { saveFile(inp.shape === 'cyl' ? 'input_공통검증모델.json' : 'input_본인문제.json', JSON.stringify(inp, null, 2)).then(function () { $('#ioMsg').textContent = '입력값(SCL·분류 포함)을 저장했습니다.'; }).catch(function (e) { $('#ioMsg').textContent = '저장 실패: ' + (e.message || e.code); }); });
+$('#fJson').addEventListener('change', function (ev) { var f = ev.target.files[0]; if (!f) return; f.text().then(function (t) { var nx = mergeInp(JSON.parse(t)); inp = nx; curPreset = inp.shape === 'cyl' ? 'verify' : 'mine'; VIEW = null; writeForm(); renderSclEditor(); run(); $('#ioMsg').textContent = '입력값을 불러왔습니다: ' + f.name; }).catch(function (e) { $('#ioMsg').textContent = 'JSON을 읽지 못했습니다(입력은 바뀌지 않았습니다): ' + (e && e.message || ''); }); ev.target.value = ''; });
+$('#bInp').addEventListener('click', function () { if (notReady()) { $('#ioMsg').textContent = pending ? '입력 변경을 계산하는 중이라 내보내지 않았습니다. 잠시 후 다시 누르세요.' : '입력 오류 상태라 내보내지 않았습니다.'; return; } var txt = E.abaqusInp(res, inp.shape === 'cyl' ? 'common verification model' : 'own problem (digit 4)') + SCLR.filter(function (R) { return R.en; }).map(function (R, k) { return '** SCL-' + (k + 1) + ' (' + R.sc.name.replace(/[^ -~]/g, '').trim() + '): inner (' + R.en.A[0].toFixed(4) + ', ' + R.en.A[1].toFixed(4) + ') -> outer (' + R.en.B[0].toFixed(4) + ', ' + R.en.B[1].toFixed(4) + ') mm'; }).join('\n') + '\n'; saveFile(inp.shape === 'cyl' ? 'verify_CAX8.inp' : 'mine_CAX8.inp', txt).then(function () { $('#ioMsg').textContent = 'Abaqus 입력 파일을 저장했습니다(SCL 끝점은 파일 끝 주석).'; }).catch(function (e) { $('#ioMsg').textContent = '저장 실패: ' + (e.message || e.code); }); });
+
+/* ---------- 3D ---------- */
+function init3D() {
+  if (window._s3) { window._s3.resize(); window._s3.update(); return; }
+  var box = $('#fig3d'); box.innerHTML = '<p class="note" style="padding:12px">3D 라이브러리를 불러오는 중…</p>';
+  loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js').then(function () { return loadScript('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js'); }).then(function () {
+    box.innerHTML = ''; var T = window.THREE, W = box.clientWidth, H = box.clientHeight;
+    var rnd = new T.WebGLRenderer({ antialias: true, alpha: true }); rnd.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); rnd.setSize(W, H); box.appendChild(rnd.domElement); rnd.domElement.style.position = 'absolute'; rnd.domElement.style.inset = '0';
+    var sc = new T.Scene(), cam = new T.PerspectiveCamera(35, W / H, 1, 1e6); sc.add(new T.AmbientLight(0xffffff, 0.75)); var dl = new T.DirectionalLight(0xffffff, 0.55); dl.position.set(1, 2, 1.5); sc.add(dl);
+    var ctl = new T.OrbitControls(cam, rnd.domElement); ctl.enableDamping = true; var grp = new T.Group(), lastKey = ''; sc.add(grp);
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; ctl.autoRotate = !reduce; ctl.autoRotateSpeed = 1.2;
+    $('#b3rot').textContent = ctl.autoRotate ? '회전 정지' : '회전 시작';
+    function rgb(s) { var m = s.match(/\d+/g); return [m[0] / 255, m[1] / 255, m[2] / 255]; }
+    function build() {
+      while (grp.children.length) { var c = grp.children[0]; grp.remove(c); c.geometry.dispose(); }
+      var M = res.M, v = fieldVals('SI'), lo = Infinity, hi = -Infinity; for (var q = 0; q < M.nn; q++) { lo = Math.min(lo, v[q]); hi = Math.max(hi, v[q]); }
+      var zs = Array.prototype.slice.call(M.Z), zc = (Math.min.apply(null, zs) + Math.max.apply(null, zs)) / 2;
+      var span = Math.max(Math.max.apply(null, Array.prototype.slice.call(M.R)) * 2, Math.max.apply(null, zs) - Math.min.apply(null, zs));
+      var key = inp.shape + '|' + span.toFixed(3); if (key !== lastKey) { $('#b3sc').value = autoSF(); }
+      var sf = +$('#b3sc').value, PR = function (q) { return M.R[q] + sf * res.u[2 * q]; }, PZ = function (q) { return M.Z[q] + sf * res.u[2 * q + 1]; };
+      $('#b3scV').textContent = '×' + sf;
+      var NA = 54, A0 = 0, A1 = 1.5 * Math.PI;
+      function surf(js) { // revolve one row of nodes (inner or outer) around z
+        var pos = [], colr = [], idx = [], col = [];
+        for (var i = 0; i < M.NI; i++) col.push(M.id[i][js]);
+        col.forEach(function (q, i) { var c = rgb(cmap(v[q], lo, hi)); for (var a = 0; a <= NA; a++) { var th = A0 + (A1 - A0) * a / NA; pos.push(PR(q) * Math.cos(th), PZ(q) - zc, PR(q) * Math.sin(th)); colr.push(c[0], c[1], c[2]); } });
+        for (i = 0; i < col.length - 1; i++) for (var a = 0; a < NA; a++) { var p = i * (NA + 1) + a, r = p + NA + 1; idx.push(p, r, p + 1, r, r + 1, p + 1); }
+        return mk(pos, colr, idx);
+      }
+      function cut(th) { var pos = [], colr = [], idx = [], map = {}, n = 0;
+        for (var i = 0; i < M.NI; i += 2) for (var j = 0; j < M.NJ; j += 2) { var q = M.id[i][j], c = rgb(cmap(v[q], lo, hi)); map[i + ',' + j] = n++; pos.push(PR(q) * Math.cos(th), PZ(q) - zc, PR(q) * Math.sin(th)); colr.push(c[0], c[1], c[2]); }
+        for (i = 0; i < M.NI - 2; i += 2) for (j = 0; j < M.NJ - 2; j += 2) { var a = map[i + ',' + j], b = map[(i + 2) + ',' + j], c2 = map[(i + 2) + ',' + (j + 2)], d = map[i + ',' + (j + 2)]; idx.push(a, b, c2, a, c2, d); }
+        return mk(pos, colr, idx); }
+      function mk(pos, colr, idx) { var g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(colr, 3)); g.setIndex(idx); g.computeVertexNormals(); return new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })); }
+      grp.add(surf(0)); grp.add(surf(M.NJ - 1)); grp.add(cut(A0)); grp.add(cut(A1));
+      if (key !== lastKey) { lastKey = key; cam.position.set(span * 1.15, span * 0.7, -span * 1.8); ctl.target.set(0, 0, 0); } // keep the user's view unless geometry changed
+      ctl.update();
+      $('#leg3d').innerHTML = '<span>Tresca SI: ' + mp(lo, 1) + ' (연한 파랑) → ' + mp(hi, 1) + ' (진한 파랑)</span><span>잘린 면 = r–z 단면</span><span>변형 배율 ×' + sf + (sf ? ' (확대 표시)' : ' (실제 형상)') + '</span>';
+    }
+    function resize() { var W2 = box.clientWidth, H2 = box.clientHeight; if (!W2) return; rnd.setSize(W2, H2); cam.aspect = W2 / H2; cam.updateProjectionMatrix(); }
+    new ResizeObserver(resize).observe(box);
+    function loop() { requestAnimationFrame(loop); if ($('section[data-p="3d"]').hidden) return; ctl.update(); rnd.render(sc, cam); }
+    $('#b3rot').onclick = function () { ctl.autoRotate = !ctl.autoRotate; this.textContent = ctl.autoRotate ? '회전 정지' : '회전 시작'; };
+    $('#b3sc').oninput = build;
+    build(); loop(); window._s3 = { update: build, resize: resize, ctl: ctl };
+  }).catch(function (e) { box.innerHTML = '<p class="note" style="padding:12px">3D를 열지 못했습니다: ' + esc(e.message) + (/불러오지 못했습니다/.test(e.message) ? ' — 인터넷 연결이 필요합니다.' : '') + '</p>'; });
+}
+
+/* ---------- tabs, presets ---------- */
+function showTab(t) {
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === t); });
+  document.querySelectorAll('main section').forEach(function (s) { s.hidden = s.dataset.p !== t; });
+  if (t === '3d') init3D();
+  if ((t === 'mesh') && !conv && res) { convergence(); render(); }
+  if (t === 'sum') drawSec();
+  if (t === 'def') drawDef();
+  document.querySelectorAll('main section:not([hidden]) .fig').forEach(function (el) { if (el._draw) el._draw(); });
+  try { localStorage.setItem('vesselSCLtab', t); } catch (e) {}
+}
+document.querySelectorAll('#tabs button').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.t); }); });
+function setPreset(k) { var keep = { sid: inp.sid, sname: inp.sname }; inp = Object.assign(E.preset(k), keep); curPreset = k; VIEW = null; selScl = 0; DEFSF = null; writeForm(); renderSclEditor(); run(); renderSclEditor(); }
+$('#pMine').addEventListener('click', function () { setPreset('mine'); });
+$('#pVer').addEventListener('click', function () { setPreset('verify'); });
+function setUnit(u) { UNIT = u; try { localStorage.setItem('vesselSCLunit', u); } catch (e) {} writeForm(); renderSclEditor(); if (res && !stale) { render(); renderSclEditor(); } else run(); }
+$('#uSI').addEventListener('click', function () { setUnit('SI'); });
+$('#uUS').addEventListener('click', function () { setUnit('US'); });
+$('#reset').addEventListener('click', function () { setPreset(inp.shape === 'cyl' ? 'verify' : 'mine'); });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { if (res) render(); });
+new MutationObserver(function () { if (res) render(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+try { if (localStorage.getItem('vesselSCLunit') === 'US') UNIT = 'US'; } catch (e) {}
+buildForm();
+curPreset = inp.shape === 'cyl' ? 'verify' : 'mine';
+writeForm(); renderSclEditor();
+mount('figTT', function (W, H, C) { return chTT(W, H, C, null, selScl); });
+mount('figScan', function (W, H, C) { return chScan(W, H, C); });
+mount('figUtil', function (W, H, C) { return chUtil(W, H, C); });
+mount('figDisp', function (W, H, C) { return chDisp(W, H, C); });
+mount('figSurf', function (W, H, C) { return chSurf(W, H, C, null, $('#sfSide').value); });
+run(); renderSclEditor();
+var t0 = 'sum'; try { t0 = localStorage.getItem('vesselSCLtab') || 'sum'; } catch (e) {}
+showTab(t0);
+window.__SCL = { inp: function () { return inp; }, res: function () { return res; }, scl: function () { return SCLR; }, ver: verTests, surf: function () { return SURF; }, sf: curSF };
+}
+</script>
+</body>
+</html>

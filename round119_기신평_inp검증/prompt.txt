@@ -1,0 +1,5 @@
+작업 폴더: round119_기신평_inp검증 (이 폴더의 PROBLEM.md와 inputs/ 만 읽을 것. claude.md 는 읽지 말 것 = blind. inputs/ 와 다른 파일 수정 금지.)
+
+PROBLEM.md의 요구 1~6을 독립적으로 수행하라. node로 inputs/eng.js, inputs/test_eng.js를 직접 실행하고, inp·csv·json은 스크립트로 직접 파싱해 수치로 확인하라(CRLF 줄끝 주의). 각 항목마다 계산 사실 / 추론 / 확인불가를 구분하고 근거(파일:줄, 수치)를 적어라. 결함을 찾으면 재현 방법과 영향(결과값이 바뀌는지)을 적어라.
+
+결과는 round119_기신평_inp검증/codex.md 하나만 한국어로 작성하라. 맨 위에 3줄 요약(결함 유무 / 가장 중요한 발견 / 사용자가 Abaqus 전에 고칠 것). 작성 후 그 파일만 git add·commit·push 하라.

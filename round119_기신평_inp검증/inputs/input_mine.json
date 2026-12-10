@@ -1,0 +1,74 @@
+{
+ "E": 200000,
+ "nu": 0.3,
+ "nt": 4,
+ "grow": 0.12,
+ "hmaxF": 4,
+ "LcF": 5.5,
+ "integ": "full",
+ "recovery": "direct",
+ "nScl": 51,
+ "scan0": -300,
+ "scan1": 400,
+ "scanN": 61,
+ "sid": "",
+ "sname": "",
+ "abq": {
+  "ver": {},
+  "scl": {}
+ },
+ "shape": "ell21",
+ "Ri": 600,
+ "t": 40,
+ "t2": 40,
+ "P": 7,
+ "Sm": 161,
+ "endBC": "closedEnd",
+ "scl": [
+  {
+   "name": "A 원통 원거리",
+   "mode": "s",
+   "s": -500,
+   "mem": "Pm",
+   "ben": "Q"
+  },
+  {
+   "name": "A2 Abaqus 절점 s=-490",
+   "mode": "s",
+   "s": -490,
+   "mem": "Pm",
+   "ben": "Q",
+   "basis": "Abaqus 비교용: A를 메쉬 절점 선(내면 136 → 외면 140)으로 옮긴 SCL. 판정은 A와 같음"
+  },
+  {
+   "name": "B 불연속부",
+   "mode": "s",
+   "s": 0,
+   "mem": "PL",
+   "ben": "Q"
+  },
+  {
+   "name": "C hot spot",
+   "mode": "auto",
+   "s": 79.184,
+   "mem": "PL",
+   "ben": "Q"
+  },
+  {
+   "name": "C2 Abaqus 절점 s=77.9546",
+   "mode": "s",
+   "s": 77.9546,
+   "mem": "PL",
+   "ben": "Q",
+   "basis": "Abaqus 비교용: hot spot C에 가장 가까운 메쉬 절점 선(내면 458 → 외면 462). 판정은 C와 같음"
+  },
+  {
+   "name": "D 헤드 crown",
+   "mode": "crown",
+   "mem": "Pm",
+   "ben": "Pb"
+  }
+ ],
+ "mat": "SA516-70",
+ "Tdes": 40
+}

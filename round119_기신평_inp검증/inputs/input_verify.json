@@ -1,0 +1,41 @@
+{
+  "E": 200000,
+  "nu": 0.3,
+  "nt": 8,
+  "grow": 0.12,
+  "hmaxF": 4,
+  "LcF": 5.5,
+  "integ": "full",
+  "recovery": "direct",
+  "nScl": 51,
+  "scan0": 0,
+  "scan1": 50,
+  "scanN": 61,
+  "sid": "",
+  "sname": "",
+  "abq": {
+    "ver": {},
+    "scl": {}
+  },
+  "shape": "cyl",
+  "Ri": 100,
+  "t": 50,
+  "t2": 50,
+  "P": 10,
+  "Sm": 184,
+  "Lcyl": 50,
+  "endBC": "planeStrain",
+  "scl": [
+    {
+      "name": "SCL-1 중앙",
+      "mode": "rz",
+      "ri": 100,
+      "zi": 25,
+      "ro": 150,
+      "zo": 25,
+      "mem": "Pm",
+      "ben": "Pb",
+      "basis": "과제 지정 분류(공통 검증 모델 표: P_m / P_b). 원거리 원통 내압 막 = P_m(NB-3217-1); 두께 방향 굽힘은 과제 지정에 따라 P_b로 판정"
+    }
+  ]
+}
